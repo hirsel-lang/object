@@ -1,0 +1,274 @@
+// Section zero carries all three extended counts. Addresses intentionally
+// differ from file offsets, and .bss occupies no space on disk.
+fn elf_image(w: u64, le: bool, cpu: u64) -> Bytes {
+    let mut b = blank(1152)
+    list.copy_from_slice(mut b, 0, b"\x7fELF\x01\x01\x01")
+    if w == 8 {
+        b[4] = 2
+    }
+    if !le {
+        b[5] = 2
+    }
+    put(mut b, 16, 2, 3, le)
+    put(mut b, 18, 2, cpu, le)
+    put(mut b, 20, 4, 1, le)
+    put(mut b, 24, w, 0x401000, le)
+    put(mut b, 24 + w, w, 64, le)
+    put(mut b, 24 + 2 * w, w, 128, le)
+    let t = 24 + 3 * w
+    put(mut b, t + 4, 2, t + 16, le)
+    put(mut b, t + 6, 2, 8 + 6 * w, le)
+    put(mut b, t + 8, 2, 65535, le)
+    put(mut b, t + 10, 2, 16 + 6 * w, le)
+    put(mut b, t + 14, 2, 65535, le)
+    put(mut b, 64, 4, 1, le)
+    let flags: u64 = if w == 8 {
+        68
+    } else {
+        88
+    }
+    put(mut b, flags, 4, 5, le)
+    put(mut b, 64 + 2 * w, w, 0x400000, le)
+    put(mut b, 64 + 4 * w, w, 1152, le)
+    put(mut b, 64 + 5 * w, w, 4096, le)
+    put(mut b, 128 + 8 + 3 * w, w, 10, le)
+    put(mut b, 128 + 8 + 4 * w, 4, 1, le)
+    put(mut b, 128 + 12 + 4 * w, 4, 1, le)
+    sh(mut b, w, le, 1, 1, 3, 768, 64, 0, 0)
+    sh(mut b, w, le, 2, 9, 1, 832, 4, 0, 0)
+    sh(mut b, w, le, 3, 15, 8, 9000, 90, 0, 0)
+    sh(mut b, w, le, 4, 0, 2, 840, 8 + 2 * w, 1, 8 + 2 * w)
+    sh(mut b, w, le, 5, 0, 18, 864, 4, 4, 4)
+    sh(mut b, w, le, 6, 0, 6, 880, 10 * w, 1, 2 * w)
+    sh(mut b, w, le, 7, 0, 9, 960, 2 * w, 4, 2 * w)
+    sh(mut b, w, le, 8, 0, 4, 984, 3 * w, 4, 3 * w)
+    sh(mut b, w, le, 9, 0, 7, 1016, 20, 0, 0)
+    list.copy_from_slice(
+        mut b,
+        768,
+        b"\x00.strtab\x00.text\x00.bss\x00main\x00liba.so\x00self\x00/old\x00/new\x00",
+    )
+    list.copy_from_slice(mut b, 832, b"code")
+    put(mut b, 840, 4, 20, le)
+    put(mut b, 840 + w, w, 0x401000, le)
+    put(mut b, 840 + 2 * w, w, 4, le)
+    let info: u64 = if w == 8 {
+        844
+    } else {
+        852
+    }
+    b[info] = 0x12
+    put(mut b, info + 2, 2, 65535, le)
+    put(mut b, 864, 4, 2, le)
+    for i in 0u64 .. 4 {
+        let tags: List[u64] = [1, 14, 15, 29]
+        let names: List[u64] = [25, 33, 38, 43]
+        put(mut b, 880 + 2 * w * i, w, tags[i], le)
+        put(mut b, 880 + 2 * w * i + w, w, names[i], le)
+    }
+    let ri: u64 = if w == 8 {
+        0x300000007
+    } else {
+        0x307
+    }
+    put(mut b, 960 + w, w, ri, le)
+    put(mut b, 984 + w, w, ri, le)
+    put(mut b, 984 + 2 * w, w, 0xfffffffffffffffc, le)
+    put(mut b, 1016, 4, 4, le)
+    put(mut b, 1020, 4, 3, le)
+    put(mut b, 1024, 4, 3, le)
+    list.copy_from_slice(mut b, 1028, b"GNU\x00abc")
+    take b
+}
+
+fn sh(
+    mut b: Bytes,
+    w: u64,
+    le: bool,
+    i: u64,
+    name: u64,
+    kind: u64,
+    at: u64,
+    size: u64,
+    link: u64,
+    stride: u64,
+) {
+    let p = 128 + i * (16 + 6 * w)
+    put(mut b, p, 4, name, le)
+    put(mut b, p + 4, 4, kind, le)
+    put(mut b, p + 8 + 2 * w, w, at, le)
+    put(mut b, p + 8 + 3 * w, w, size, le)
+    put(mut b, p + 8 + 4 * w, 4, link, le)
+    put(mut b, p + 16 + 5 * w, w, stride, le)
+}
+
+fn inspect_elf(w: u64, le: bool, cpu: u64) {
+    let b = elf_image(w, le, cpu)
+    let l = object.default_limits()
+    let h = result.unwrap(elf.parse_header(b, l))
+    check(h.machine == cpu && h.entry == 0x401000 && h.is_64 == (w == 8), "header")
+    check(h.shnum == 10 && h.phnum == 1 && h.shstrndx == 1, "extended numbering")
+    let ph = result.unwrap(elf.parse_segments(b, l))
+    check(ph[0].flags == 5 && ph[0].filesz == 1152 && ph[0].vaddr == 0x400000, "load segment")
+    let s = result.unwrap(elf.parse_sections(b, l))
+    let Some(code) = result.unwrap(elf.find_section(b, ".text", l)) else {
+        fail("missing .text")
+    }
+    check(elf.section_data(b, code) == Ok(b"code"), "file data")
+    check(
+        elf.section_name(b, s[3], l) == Ok(".bss") && elf.section_data(b, s[3]) == Ok(b""),
+        "NOBITS",
+    )
+    let syms = result.unwrap(elf.parse_symbols(b, s[4], s[1], l))
+    check(
+        syms[0].name == "main"
+            && syms[0].binding == elf.STB_GLOBAL
+            && syms[0].kind == elf.STT_FUNC
+            && syms[0].section_index == 2
+            && syms[0].value == h.entry
+            && syms[0].size == 4,
+        "extended symbol",
+    )
+    let dyns = result.unwrap(elf.parse_dynamic(b, s[6], l))
+    check(
+        list.len(dyns) == 4
+            && dyns[1].name == Some("self")
+            && dyns[2].name == Some("/old")
+            && dyns[3].name == Some("/new"),
+        "dynamic strings",
+    )
+    check(elf.needed_libraries(b, l) == Ok(["liba.so"]), "needed")
+    let rel = result.unwrap(elf.parse_relocations(b, s[7], l))
+    let rela = result.unwrap(elf.parse_relocations(b, s[8], l))
+    check(
+        rel[0].kind == 7
+            && rel[0].symbol_index == 3
+            && rel[0].addend == None()
+            && rela[0].addend == Some(-4),
+        "REL and RELA",
+    )
+    check(elf.build_id(b, l) == Ok(Some(b"abc")), "GNU build ID")
+}
+
+@test
+fn elf64_linux() -> Result[(), ()] {
+    inspect_elf(8, true, elf.EM_X86_64)
+    inspect_elf(8, true, elf.EM_AARCH64)
+    inspect_elf(8, false, elf.EM_PPC64)
+    Ok(())
+}
+
+@test
+fn elf32_orders() -> Result[(), ()] {
+    inspect_elf(4, true, elf.EM_386)
+    inspect_elf(4, false, elf.EM_PPC)
+    Ok(())
+}
+
+@test
+fn elf_bad_headers() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let l = object.default_limits()
+    for i in 0u64 .. 64 {
+        rejected(elf.parse_header(list.slice(b, 0, i), l), Truncated)
+    }
+    b[4] = 9
+    rejected(elf.parse_header(b, l), UnsupportedClass)
+    b[4] = 2
+    put(mut b, 62, 2, 10, true)
+    rejected(elf.parse_header(b, l), InvalidIndex)
+    put(mut b, 62, 2, 1, true)
+    put(mut b, 40, 8, 0xffffffffffffffff, true)
+    rejected(elf.parse_header(b, l), Overflow)
+    Ok(())
+}
+
+@test
+fn elf_bad_ranges() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let l = object.default_limits()
+    put(mut b, 280, 8, 1150, true)
+    rejected(elf.parse_sections(b, l), Truncated)
+    put(mut b, 280, 8, 1200, true)
+    rejected(elf.parse_sections(b, l), InvalidOffset)
+    put(mut b, 280, 8, 0xfffffffffffffffe, true)
+    rejected(elf.parse_sections(b, l), Overflow)
+    put(mut b, 72, 8, 0xffffffffffffffff, true)
+    rejected(elf.parse_segments(b, l), Overflow)
+    Ok(())
+}
+
+@test
+fn elf_bad_tables() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let l = object.default_limits()
+    let s = result.unwrap(elf.parse_sections(b, l))
+    b[840] = 64
+    rejected(elf.parse_symbols(b, s[4], s[1], l), BadStringTable)
+    b[864] = 10
+    rejected(elf.parse_symbols(b, s[4], s[1], l), InvalidIndex)
+    b[888] = 90
+    rejected(elf.parse_dynamic(b, s[6], l), BadStringTable)
+    b[1020] = 5
+    rejected(elf.parse_notes(b, s[9], l), Truncated)
+    b[831] = 1
+    rejected(elf.parse_sections(b, l), BadStringTable)
+    Ok(())
+}
+
+@test
+fn elf_limits() -> Result[(), ()] {
+    let b = elf_image(8, true, 62)
+    let mut l = object.default_limits()
+    let s = result.unwrap(elf.parse_sections(b, l))
+    l.max_symbols = 0
+    rejected(elf.parse_symbols(b, s[4], s[1], l), LimitExceeded)
+    rejected(elf.parse_relocations(b, s[7], l), LimitExceeded)
+    l.max_string_bytes = 63
+    rejected(elf.parse_sections(b, l), LimitExceeded)
+    l.max_sections = 9
+    rejected(elf.parse_header(b, l), LimitExceeded)
+    l.max_sections = 10
+    l.max_segments = 0
+    rejected(elf.parse_header(b, l), LimitExceeded)
+    Ok(())
+}
+
+@test
+fn assembled_object() -> Result[(), ()] {
+    let b = assembled()
+    let l = object.default_limits()
+    let h = result.unwrap(elf.parse_header(b, l))
+    check(h.machine == elf.EM_X86_64 && h.file_type == elf.ET_REL && h.shnum == 7, "GNU as")
+    let s = result.unwrap(elf.parse_sections(b, l))
+    let symbols = result.unwrap(elf.parse_symbols(b, s[4], s[5], l))
+    check(symbols[1].name == "sample" && symbols[1].section_index == 1, "sample symbol")
+    check(elf.section_data(b, s[1]) == Ok(b"*"), "sample byte")
+    Ok(())
+}
+
+@test
+fn sectionless_dynamic_and_notes() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let l = object.default_limits()
+    put(mut b, 40, 8, 0, true)
+    put(mut b, 56, 2, 3, true)
+    put(mut b, 62, 2, 0, true)
+    list.fill_slice(mut b, 120, 112, 0)
+    put(mut b, 120, 4, 2, true)
+    put(mut b, 128, 8, 880, true)
+    put(mut b, 152, 8, 64, true)
+    put(mut b, 176, 4, 4, true)
+    put(mut b, 184, 8, 1016, true)
+    put(mut b, 208, 8, 20, true)
+    put(mut b, 896, 8, 5, true)
+    put(mut b, 904, 8, 0x400300, true)
+    put(mut b, 912, 8, 10, true)
+    put(mut b, 920, 8, 64, true)
+    put(mut b, 928, 8, 0, true)
+    check(elf.needed_libraries(b, l) == Ok(["liba.so"]), "mapped DT_STRTAB")
+    check(elf.build_id(b, l) == Ok(Some(b"abc")), "PT_NOTE")
+    put(mut b, 904, 8, 0x400480, true)
+    rejected(elf.needed_libraries(b, l), InvalidOffset)
+    Ok(())
+}

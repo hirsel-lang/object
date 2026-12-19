@@ -1,0 +1,280 @@
+fn dylib(cmd: u64) -> bool {
+    cmd == LC_LOAD_DYLIB
+        || cmd == LC_ID_DYLIB
+        || cmd == LC_LOAD_WEAK_DYLIB
+        || cmd == LC_REEXPORT_DYLIB
+        || cmd == LC_LOAD_UPWARD_DYLIB
+}
+
+fn build(
+    b: Bytes,
+    e: object.Endian,
+    c: LoadCommand,
+    mut tools_left: u64,
+) -> Result[BuildVersion, object.Error] {
+    if c.cmdsize < 24 {
+        return Error(CorruptHeader)
+    }
+    let p = c.offset
+    let n = word(b, p + 20, e)
+    if n > tools_left {
+        return Error(LimitExceeded)
+    }
+    tools_left -= n
+    if 24 + n * 8 != c.cmdsize {
+        return Error(CorruptHeader)
+    }
+    let mut tools: List[BuildTool] = list.new()
+    for i in 0u64 .. n {
+        list.push(
+            mut tools,
+            BuildTool(tool: word(b, p + 24 + 8 * i, e), version: word(b, p + 28 + 8 * i, e)),
+        )
+    }
+    Ok(BuildVersion(
+        platform: word(b, p + 8, e),
+        minos: word(b, p + 12, e),
+        sdk: word(b, p + 16, e),
+        tools: take tools,
+    ))
+}
+
+fn symbol_table(
+    b: Bytes,
+    h: Header,
+    p: u64,
+    limits: object.Limits,
+) -> Result[Symtab, object.Error] {
+    let e = h.endian
+    let t = Symtab(
+        symoff: word(b, p + 8, e),
+        nsyms: word(b, p + 12, e),
+        stroff: word(b, p + 16, e),
+        strsize: word(b, p + 20, e),
+    )
+    if t.nsyms > limits.max_symbols || t.strsize > limits.max_string_bytes {
+        return Error(LimitExceeded)
+    }
+    let end = object.extent(b, t.symoff, t.nsyms, 16)?
+    let stop = object.extent(b, t.stroff, t.strsize, 1)?
+    if (t.nsyms != 0 && t.symoff < 32 + h.sizeofcmds)
+        || (t.strsize != 0 && t.stroff < 32 + h.sizeofcmds) {
+        return Error(InvalidOffset)
+    }
+    if t.nsyms != 0 && t.strsize != 0 && t.symoff < stop && t.stroff < end {
+        return Error(InvalidOffset)
+    }
+    Ok(t)
+}
+
+fn dynamic_table(
+    b: Bytes,
+    e: object.Endian,
+    p: u64,
+    sym: Symtab,
+    limits: object.Limits,
+) -> Result[Dysymtab, object.Error] {
+    for i in 0u64 .. 3 {
+        if word(b, p + 8 + i * 8, e) + word(b, p + 12 + i * 8, e) > sym.nsyms {
+            return Error(InvalidIndex)
+        }
+    }
+    // Table of contents, 64-bit modules, references, indirect symbols and relocations.
+    let widths: List[u64] = [8, 56, 4, 4, 8, 8]
+    for i in 0u64 .. 6 {
+        let n = word(b, p + 36 + i * 8, e)
+        if n > limits.max_symbols {
+            return Error(LimitExceeded)
+        }
+        if n != 0 {
+            let _ = object.extent(b, word(b, p + 32 + i * 8, e), n, widths[i])?
+        }
+    }
+    Ok(Dysymtab(
+        ilocalsym: word(b, p + 8, e),
+        nlocalsym: word(b, p + 12, e),
+        iextdefsym: word(b, p + 16, e),
+        nextdefsym: word(b, p + 20, e),
+        iundefsym: word(b, p + 24, e),
+        nundefsym: word(b, p + 28, e),
+        indirectsymoff: word(b, p + 56, e),
+        nindirectsyms: word(b, p + 60, e),
+    ))
+}
+
+/// Walk the load-command region exactly once. Unknown commands remain in commands.
+pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
+    let h = parse_header(b, limits)?
+    let e = h.endian
+    let mut image = Image(
+        header: h,
+        commands: list.new(),
+        segments: list.new(),
+        dylibs: list.new(),
+        paths: list.new(),
+        id: None(),
+        builds: list.new(),
+        symtab: None(),
+        dysymtab: None(),
+    )
+    let mut p = 32u64
+    let end = p + h.sizeofcmds
+    let mut left = limits.max_string_bytes
+    let mut sections_left = limits.max_sections
+    let mut tools_left = limits.max_load_commands
+    for _ in 0u64 .. h.ncmds {
+        if end - p < 8 {
+            return Error(CorruptHeader)
+        }
+        let cmd = word(b, p, e)
+        let size = word(b, p + 4, e)
+        if size < 8 || size % 8 != 0 || size > end - p {
+            return Error(CorruptHeader)
+        }
+        let c = LoadCommand(cmd: cmd, cmdsize: size, offset: p)
+        list.push(mut image.commands, c)
+        if cmd == LC_SEGMENT_64 {
+            if list.len(image.segments) >= limits.max_segments {
+                return Error(LimitExceeded)
+            }
+            list.push(mut image.segments, segment(b, h, c, mut sections_left, mut left)?)
+        } else if cmd == LC_UUID {
+            if size != 24 || option.is_some(image.id) {
+                return Error(CorruptHeader)
+            }
+            image.id = Some(Uuid(value: clone(list.slice(b, p + 8, p + 24))))
+        } else if cmd == LC_BUILD_VERSION {
+            list.push(mut image.builds, build(b, e, c, mut tools_left)?)
+        } else if cmd == LC_RPATH || dylib(cmd) {
+            let minimum: u64 = if cmd == LC_RPATH {
+                12
+            } else {
+                24
+            }
+            if size < minimum {
+                return Error(CorruptHeader)
+            }
+            let at = word(b, p + 8, e)
+            if at < minimum || at >= size {
+                return Error(InvalidOffset)
+            }
+            let name = object.cstring(b, p + at, p + size, mut left)?
+            if cmd == LC_RPATH {
+                list.push(mut image.paths, take name)
+            } else {
+                list.push(
+                    mut image.dylibs,
+                    DylibCommand(
+                        cmd: cmd,
+                        name: take name,
+                        timestamp: word(b, p + 12, e),
+                        current_version: word(b, p + 16, e),
+                        compatibility_version: word(b, p + 20, e),
+                    ),
+                )
+            }
+        } else if cmd == LC_SYMTAB {
+            if size != 24 || option.is_some(image.symtab) {
+                return Error(CorruptHeader)
+            }
+            image.symtab = Some(symbol_table(b, h, p, limits)?)
+        } else if cmd == LC_DYSYMTAB {
+            if size != 80 || option.is_some(image.dysymtab) {
+                return Error(CorruptHeader)
+            }
+            let Some(sym) = image.symtab else {
+                return Error(InvalidIndex)
+            }
+            image.dysymtab = Some(dynamic_table(b, e, p, sym, limits)?)
+        }
+        p += size
+    }
+    if p != end {
+        return Error(CorruptHeader)
+    }
+    Ok(take image)
+}
+
+pub fn parse_load_commands(
+    b: Bytes,
+    limits: object.Limits,
+) -> Result[List[LoadCommand], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.commands, list.new()))
+}
+
+pub fn parse_segments(b: Bytes, limits: object.Limits) -> Result[List[Segment64], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.segments, list.new()))
+}
+
+pub fn find_section(
+    b: Bytes,
+    seg: String,
+    sect: String,
+    limits: object.Limits,
+) -> Result[Option[Section64], object.Error] {
+    let segments = parse_segments(b, limits)?
+    for part in segments {
+        for s in part.sections {
+            if s.segname == seg && s.sectname == sect {
+                return Ok(Some(clone(s)))
+            }
+        }
+    }
+    Ok(None())
+}
+
+pub fn dylib_imports(b: Bytes, limits: object.Limits) -> Result[List[DylibCommand], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.dylibs, list.new()))
+}
+
+pub fn rpaths(b: Bytes, limits: object.Limits) -> Result[List[String], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.paths, list.new()))
+}
+
+pub fn uuid(b: Bytes, limits: object.Limits) -> Result[Option[Uuid], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.id, None()))
+}
+
+pub fn build_versions(b: Bytes, limits: object.Limits) -> Result[List[BuildVersion], object.Error] {
+    let mut image = inspect(b, limits)?
+    Ok(replace(mut image.builds, list.new()))
+}
+
+pub fn parse_symbols(b: Bytes, limits: object.Limits) -> Result[List[Symbol64], object.Error] {
+    let image = inspect(b, limits)?
+    let mut out: List[Symbol64] = list.new()
+    let Some(t) = image.symtab else {
+        return Ok(take out)
+    }
+    let e = image.header.endian
+    let mut left = limits.max_string_bytes
+    for i in 0u64 .. t.nsyms {
+        let p = t.symoff + i * 16
+        let n = word(b, p, e)
+        let name = if n == 0 {
+            ""
+        } else {
+            if n >= t.strsize {
+                return Error(BadStringTable)
+            }
+            object.cstring(b, t.stroff + n, t.stroff + t.strsize, mut left)?
+        }
+        list.push(
+            mut out,
+            Symbol64(
+                name: take name,
+                strx: n,
+                kind: b[p + 4],
+                sect: b[p + 5],
+                desc: half(b, p + 6, e),
+                value: wide(b, p + 8, e),
+            ),
+        )
+    }
+    Ok(take out)
+}

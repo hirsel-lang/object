@@ -1,0 +1,248 @@
+fn command(mut b: Bytes, p: u64, cmd: u64, size: u64, le: bool) {
+    put(mut b, p, 4, cmd, le)
+    put(mut b, p + 4, 4, size, le)
+}
+
+fn mach(le: bool) -> Bytes {
+    let mut b = blank(528)
+    put(mut b, 0, 4, 0xfeedfacf, le)
+    put(mut b, 4, 4, 0x100000c, le)
+    put(mut b, 12, 4, 2, le)
+    put(mut b, 16, 4, 10, le)
+    put(mut b, 20, 4, 464, le)
+    command(mut b, 32, 0x19, 152, le)
+    list.copy_from_slice(mut b, 40, b"__TEXT")
+    put(mut b, 56, 8, 0x100000000, le)
+    put(mut b, 64, 8, 4096, le)
+    put(mut b, 80, 8, 504, le)
+    put(mut b, 96, 4, 1, le)
+    list.copy_from_slice(mut b, 104, b"__text")
+    list.copy_from_slice(mut b, 120, b"__TEXT")
+    put(mut b, 136, 8, 0x1000001f0, le)
+    put(mut b, 144, 8, 8, le)
+    put(mut b, 152, 4, 496, le)
+    command(mut b, 184, 0x1b, 24, le)
+    list.copy_from_slice(mut b, 192, b"0123456789abcdef")
+    command(mut b, 208, 0x32, 32, le)
+    put(mut b, 216, 4, 1, le)
+    put(mut b, 220, 4, 0x0d0000, le)
+    put(mut b, 224, 4, 0x0e0000, le)
+    put(mut b, 228, 4, 1, le)
+    put(mut b, 232, 4, 3, le)
+    put(mut b, 236, 4, 123, le)
+    let kinds: List[u64] = [12, 0x80000018, 0x8000001f, 13]
+    for i in 0u64 .. 4 {
+        let p = 240 + 32 * i
+        command(mut b, p, kinds[i], 32, le)
+        put(mut b, p + 8, 4, 24, le)
+        list.copy_from_slice(mut b, p + 24, b"a.dylib")
+    }
+    command(mut b, 368, 0x8000001c, 24, le)
+    put(mut b, 376, 4, 12, le)
+    list.copy_from_slice(mut b, 380, b"/usr/lib")
+    command(mut b, 392, 2, 24, le)
+    put(mut b, 400, 4, 504, le)
+    put(mut b, 404, 4, 1, le)
+    put(mut b, 408, 4, 520, le)
+    put(mut b, 412, 4, 8, le)
+    command(mut b, 416, 11, 80, le)
+    put(mut b, 436, 4, 1, le)
+    list.copy_from_slice(mut b, 496, b"12345678")
+    put(mut b, 504, 4, 1, le)
+    b[508] = 15
+    b[509] = 1
+    put(mut b, 512, 8, 0x1000001f0, le)
+    list.copy_from_slice(mut b, 521, b"_hello")
+    take b
+}
+
+fn verify_mach(le: bool) {
+    let b = mach(le)
+    let l = object.default_limits()
+    let h = result.unwrap(macho.parse_header(b, l))
+    check(h.cpu_type == macho.CPU_TYPE_ARM64 && (h.endian == Little) == le, "Mach header")
+    let commands = result.unwrap(macho.parse_load_commands(b, l))
+    check(list.len(commands) == 10 && commands[9].cmd == macho.LC_DYSYMTAB, "commands")
+    let segments = result.unwrap(macho.parse_segments(b, l))
+    check(segments[0].vmaddr == 0x100000000 && segments[0].name == "__TEXT", "segment")
+    let Some(s) = result.unwrap(macho.find_section(b, "__TEXT", "__text", l)) else {
+        fail("section")
+    }
+    check(macho.section_data(b, s) == Ok(b"12345678"), "section data")
+    let libs = result.unwrap(macho.dylib_imports(b, l))
+    check(
+        list.len(libs) == 4
+            && libs[0].name == "a.dylib"
+            && libs[1].cmd == macho.LC_LOAD_WEAK_DYLIB
+            && libs[2].cmd == macho.LC_REEXPORT_DYLIB
+            && libs[3].cmd == macho.LC_ID_DYLIB,
+        "dylibs",
+    )
+    check(macho.rpaths(b, l) == Ok(["/usr/lib"]), "rpath")
+    let Some(id) = result.unwrap(macho.uuid(b, l)) else {
+        fail("uuid")
+    }
+    check(id.value == b"0123456789abcdef", "uuid")
+    let builds = result.unwrap(macho.build_versions(b, l))
+    check(builds[0].minos == 0x0d0000 && builds[0].tools[0].version == 123, "build version")
+    let symbols = result.unwrap(macho.parse_symbols(b, l))
+    check(symbols[0].name == "_hello" && symbols[0].value == s.addr, "nlist64")
+}
+
+@test
+fn mach_orders() -> Result[(), ()] {
+    verify_mach(true)
+    verify_mach(false)
+    Ok(())
+}
+
+@test
+fn mach_commands() -> Result[(), ()] {
+    let mut b = mach(true)
+    let l = object.default_limits()
+    for i in 0u64 .. 32 {
+        rejected(macho.parse_header(list.slice(b, 0, i), l), Truncated)
+    }
+    rejected(macho.parse_header(b"\xfe\xed\xfa\xce", l), UnsupportedClass)
+    b[36] = 0
+    rejected(macho.inspect(b, l), CorruptHeader)
+    b[36] = 151
+    rejected(macho.inspect(b, l), CorruptHeader)
+    b[36] = 144
+    rejected(macho.inspect(b, l), CorruptHeader)
+    b[36] = 152
+    b[420] = 88
+    rejected(macho.inspect(b, l), CorruptHeader)
+    b[420] = 80
+    b[16] = 9
+    rejected(macho.inspect(b, l), CorruptHeader)
+    Ok(())
+}
+
+@test
+fn mach_bad_dysymtab() -> Result[(), ()] {
+    let mut b = mach(true)
+    let l = object.default_limits()
+    put(mut b, 440, 4, 1, true)
+    put(mut b, 444, 4, 0xffffffff, true)
+    rejected(macho.inspect(b, l), InvalidIndex)
+    put(mut b, 444, 4, 0, true)
+    put(mut b, 472, 4, 528, true)
+    put(mut b, 476, 4, 1, true)
+    rejected(macho.inspect(b, l), Truncated)
+    put(mut b, 476, 4, 0, true)
+    b[504] = 8
+    rejected(macho.parse_symbols(b, l), BadStringTable)
+    put(mut b, 400, 4, 400, true)
+    rejected(macho.inspect(b, l), InvalidOffset)
+    Ok(())
+}
+
+@test
+fn mach_bad_fields() -> Result[(), ()] {
+    let mut b = mach(true)
+    let l = object.default_limits()
+    b[271] = 33
+    rejected(macho.inspect(b, l), BadStringTable)
+    b[248] = 32
+    rejected(macho.inspect(b, l), InvalidOffset)
+    put(mut b, 152, 4, 100, true)
+    rejected(macho.inspect(b, l), InvalidOffset)
+    put(mut b, 144, 8, 0xffffffffffffffff, true)
+    rejected(macho.inspect(b, l), Overflow)
+    Ok(())
+}
+
+@test
+fn mach_limits() -> Result[(), ()] {
+    let b = mach(true)
+    let mut l = object.default_limits()
+    l.max_symbols = 0
+    rejected(macho.inspect(b, l), LimitExceeded)
+    l.max_string_bytes = 16
+    rejected(macho.inspect(b, l), LimitExceeded)
+    l.max_sections = 0
+    rejected(macho.inspect(b, l), LimitExceeded)
+    l.max_segments = 0
+    rejected(macho.inspect(b, l), LimitExceeded)
+    l.max_load_commands = 9
+    rejected(macho.parse_header(b, l), LimitExceeded)
+    Ok(())
+}
+
+fn fat(w: u64, le: bool) -> Bytes {
+    let mut b = blank(1152)
+    let magic: u64 = if w == 8 {
+        0xcafebabf
+    } else {
+        0xcafebabe
+    }
+    put(mut b, 0, 4, magic, le)
+    put(mut b, 4, 4, 2, le)
+    for i in 0u64 .. 2 {
+        let p = 8 + i * (8 + 3 * w)
+        let at = 624 - i * 528
+        let cpu: u64 = if i == 0 {
+            0x100000c
+        } else {
+            0x1000007
+        }
+        put(mut b, p, 4, cpu, le)
+        put(mut b, p + 8, w, at, le)
+        put(mut b, p + 8 + w, w, 528, le)
+        put(mut b, p + 8 + 2 * w, 4, 4, le)
+        list.copy_from_slice(mut b, at, mach(true))
+        put(mut b, at + 4, 4, cpu, true)
+    }
+    take b
+}
+
+@test
+fn universal_orders() -> Result[(), ()] {
+    let l = object.default_limits()
+    for w in [4u64, 8u64] {
+        for le in [true, false] {
+            let b = fat(w, le)
+            let a = result.unwrap(macho.parse_fat(b, l))
+            check(list.len(a) == 2 && a[0].offset == 624 && a[1].offset == 96, "preserve order")
+            for arch in a {
+                let body = result.unwrap(macho.arch_data(b, arch))
+                let h = result.unwrap(macho.parse_header(body, l))
+                check(h.cpu_type == arch.cpu_type, "architecture")
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
+fn universal_bad_arches() -> Result[(), ()] {
+    let mut b = fat(8, false)
+    let l = object.default_limits()
+    put(mut b, 16, 8, 608, false)
+    rejected(macho.parse_fat(b, l), InvalidOffset)
+    put(mut b, 16, 8, 623, false)
+    rejected(macho.parse_fat(b, l), InvalidOffset)
+    put(mut b, 16, 8, 624, false)
+    put(mut b, 40, 4, 0x100000c, false)
+    rejected(macho.parse_fat(b, l), CorruptHeader)
+    put(mut b, 24, 8, 0xffffffffffffffff, false)
+    rejected(macho.parse_fat(b, l), Overflow)
+    Ok(())
+}
+
+@test
+fn clang_arm64_object() -> Result[(), ()] {
+    let b = clang_object()
+    let l = object.default_limits()
+    let image = result.unwrap(macho.inspect(b, l))
+    check(image.header.cpu_type == macho.CPU_TYPE_ARM64 && image.header.ncmds == 4, "Clang ARM64")
+    check(image.builds[0].minos == 0x0b0000, "macOS 11")
+    let syms = result.unwrap(macho.parse_symbols(b, l))
+    check(syms[1].name == "_sample" && syms[1].sect == 1, "Clang symbol")
+    let Some(s) = result.unwrap(macho.find_section(b, "__TEXT", "__text", l)) else {
+        fail("missing code")
+    }
+    check(macho.section_data(b, s) == Ok(b"*"), "Clang code")
+    Ok(())
+}

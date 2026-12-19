@@ -1,0 +1,131 @@
+# Object
+
+`hirsel.ai/object@1` inspects ELF, Mach-O and Unix archives from an immutable
+`Bytes` input. It uses only `std@1` and needs no grants. It also writes
+deterministic GNU archives. The minimum Hirsel version is 0.5.0.
+
+## Read an object
+
+Bind the package with `hirsel add hirsel.ai/object@1 --as obj`. The top-level
+module is available as `obj`. Other modules are `obj.elf`, `obj.macho` and
+`obj.ar`. The API descriptions below use module names.
+
+`object.sniff(input)` recognizes a prefix. It returns `Unknown` for ambiguous
+or incomplete signatures. Pass the complete file to a parser to validate the
+ranges it uses. Parsers return `Result[T, object.Error]`. Lookups use
+`Option` for absence.
+
+```hirsel
+fn code(input: Bytes) -> Result[Option[Bytes], obj.Error] {
+    let limits = obj.default_limits()
+    let Some(s) = obj.elf.find_section(input, ".text", limits)? else {
+        return Ok(None())
+    }
+    Ok(Some(obj.elf.section_data(input, s)?))
+}
+```
+
+Keep headers and member records with the input that produced them. Data
+accessors check their ranges again and return owned bytes. Names decoded as
+`String` must be UTF-8. Treat archive paths as untrusted text.
+
+### ELF
+
+Both ELF32 and ELF64 work in either byte order. `elf.parse_header(input, limits)`
+resolves extended section and program counts and the section name index.
+`parse_sections` and `parse_segments` return records in file order. Section
+zero stays at index zero. `section_name(input, section, limits)` resolves the
+name through the section string table. `SHT_NOBITS` has no file data.
+
+* `parse_symbols(input, symtab, strtab, limits)` accepts `SHT_SYMTAB` and
+  `SHT_DYNSYM`. Select the string table at `sections[symtab.link]` after
+  checking the index. Extended indices use the linked `SHT_SYMTAB_SHNDX`.
+* `parse_relocations(input, section, limits)` decodes standard REL and RELA
+  records. Only RELA carries a signed addend. Architecture-specific relocation
+  application is outside this library.
+* `parse_dynamic(input, section, limits)` stops at `DT_NULL` and resolves
+  `DT_NEEDED`, `DT_SONAME`, `DT_RPATH` and `DT_RUNPATH`. For sectionless
+  executables `needed_libraries(input, limits)` maps the dynamic string table
+  through a file-backed load segment.
+* `parse_notes(input, section, limits)` retains binary descriptors.
+  `build_id(input, limits)` finds a GNU build ID in note sections or, when
+  those are absent, in a note segment.
+
+### Mach-O
+
+`macho.parse_fat(input, limits)` checks the universal directory, alignment,
+unique architectures and disjoint slices in both byte orders and both offset
+widths. It preserves directory order. Pass `arch_data(input, arch)` to
+`object.sniff` and then to the appropriate parser. The thin Mach-O reader
+supports 64-bit images. It reports `UnsupportedClass` for 32-bit images.
+
+`macho.inspect(input, limits)` returns the header, load commands, segments
+with nested sections, dylib records, search paths, UUID, build versions
+and symbol-table metadata in one walk. Unknown commands retain their file
+offset and size. For individual queries use `parse_header`,
+`parse_load_commands`, `parse_segments`, `dylib_imports`, `rpaths`, `uuid`,
+`build_versions` or `parse_symbols`. Dylib records retain their command tag.
+Exclude `LC_ID_DYLIB` when listing dependencies. Use
+`find_section(input, "__TEXT", "__text", limits)` and
+`section_data(input, section)` for code. Zero-fill sections return empty bytes.
+
+### Unix archives
+
+`ar.parse(input, limits)` lists ordinary members in order, preserving
+duplicates. `ar.parse_all` also exposes the raw GNU name table, GNU 32-bit and
+64-bit symbol tables and BSD symbol indexes. GNU long names and BSD inline
+names are resolved. Odd bodies require a newline pad. GNU thin references
+have `data_offset == 0` and preserve the declared external size.
+`member_data(input, member)` returns `InvalidOffset` for external data.
+`find_member(members, name)` returns the first matching member.
+Debian package members are returned as stored, including compressed tar data.
+
+```hirsel
+fn archive() -> Result[Bytes, obj.Error] {
+    let files: List[obj.ar.Input] = [
+        obj.ar.Input(name: "short.o", data: b"one"),
+        obj.ar.Input(name: "a longer member name.o", data: b"two"),
+    ]
+    obj.ar.write(files)
+}
+```
+
+The writer preserves order, zeros ownership and timestamps, sets mode 0644
+and emits a GNU name table as needed. It rejects empty names, embedded NUL
+or newline, and reserved BSD index names. It does not generate a linker index.
+
+## Bounds
+
+Each call uses the supplied `object.Limits`. Defaults allow 131072 sections,
+65536 segments or fat slices, 1048576 symbols or other table records,
+16384 load commands, 65536 physical archive members and 16 MiB of string
+data. Symbol limits also apply to relocations, dynamic entries and notes.
+String limits bound string tables and cumulative decoded names within each
+walk. Lower them for smaller workloads. Input and returned binary payloads
+must fit the caller's memory budget. Parsing inspects structure and does
+not certify that a loader will accept an image.
+
+## Verification
+
+```sh
+hirsel check .
+hirsel test . --rerun --test-timeout 180
+hirsel pack . -o /tmp/object-1.0.0.hpkg
+```
+
+The laws construct little- and big-endian records and corrupt individual
+fields. Additional fixtures in `fixtures.hirsel` were generated on x86-64
+Linux from the following inputs. The writer law compares its output byte
+for byte with `example.a`.
+
+```sh
+printf '.text\n.globl sample\nsample:\n.byte 42\n' | as -o sample.o
+printf '.text\n.globl _sample\n_sample:\n.byte 42\n' |
+  clang -target arm64-apple-macos11 -x assembler -c -o apple.o -
+printf 'odd' > first.o
+printf 'even' > quite-a-long-name.o
+ar rcD example.a first.o quite-a-long-name.o
+ar rcDT thin.a first.o quite-a-long-name.o
+```
+
+See [NOTICES.md](NOTICES.md) for reference revisions and licenses.

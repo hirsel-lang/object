@@ -1,0 +1,110 @@
+//! Format detection, resource limits and checked file ranges.
+
+pub type Kind: key = Elf32 | Elf64 | MachO32 | MachO64 | MachOFat32 | MachOFat64 | Ar | Unknown
+
+pub type Endian: key = Little | Big
+
+pub type Error: key =
+    Truncated
+    | BadMagic
+    | UnsupportedClass
+    | InvalidOffset
+    | Overflow
+    | LimitExceeded
+    | BadStringTable
+    | CorruptHeader
+    | InvalidIndex
+
+pub type Limits {
+    max_sections: u64,
+    max_segments: u64,
+    max_symbols: u64,
+    max_load_commands: u64,
+    max_archive_members: u64,
+    max_string_bytes: u64,
+}
+
+pub fn default_limits() -> Limits {
+    Limits(
+        max_sections: 131072,
+        max_segments: 65536,
+        max_symbols: 1048576,
+        max_load_commands: 16384,
+        max_archive_members: 65536,
+        max_string_bytes: 16777216,
+    )
+}
+
+/// Classify a prefix without assuming the rest of the header exists.
+pub fn sniff(input: Bytes) -> Kind {
+    if list.len(input) < 4 {
+        return Unknown
+    }
+    let magic: u32 = list.word_be(input, 0)
+    if magic == 0x7f454c46 && list.len(input) >= 5 {
+        if input[4] == 1 {
+            return Elf32
+        }
+        if input[4] == 2 {
+            return Elf64
+        }
+    }
+    if magic == 0xfeedface || magic == 0xcefaedfe {
+        return MachO32
+    }
+    if magic == 0xfeedfacf || magic == 0xcffaedfe {
+        return MachO64
+    }
+    if magic == 0xcafebabe || magic == 0xbebafeca {
+        return MachOFat32
+    }
+    if magic == 0xcafebabf || magic == 0xbfbafeca {
+        return MachOFat64
+    }
+    if list.len(input) >= 8 {
+        let prefix = list.slice(input, 0, 8)
+        if prefix == b"!<arch>\n" || prefix == b"!<thin>\n" {
+            return Ar
+        }
+    }
+    Unknown
+}
+
+/// Return the exclusive end of a table, checking arithmetic before indexing.
+pub fn extent(input: Bytes, at: u64, count: u64, width: u64) -> Result[u64, Error] {
+    if count != 0 && width > (0xffffffffffffffff - at) / count {
+        return Error(Overflow)
+    }
+    if at > list.len(input) {
+        return Error(InvalidOffset)
+    }
+    let end = at + count * width
+    if end > list.len(input) {
+        return Error(Truncated)
+    }
+    Ok(end)
+}
+
+pub fn data(input: Bytes, at: u64, size: u64) -> Result[Bytes, Error] {
+    let end = extent(input, at, size, 1)?
+    Ok(clone(list.slice(input, at, end)))
+}
+
+/// Decode at most the remaining budget, including a required in-range NUL.
+pub fn cstring(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[String, Error] {
+    if at >= end || end > list.len(input) {
+        return Error(BadStringTable)
+    }
+    let stop = at + order.min(end - at, left)
+    let Some(z) = list.find_byte(input, at, stop, 0) else {
+        if stop < end {
+            return Error(LimitExceeded)
+        }
+        return Error(BadStringTable)
+    }
+    left -= z - at + 1
+    match string.from_utf8(clone(list.slice(input, at, z))) {
+        Ok(take s) => Ok(take s),
+        Error(_) => Error(BadStringTable),
+    }
+}

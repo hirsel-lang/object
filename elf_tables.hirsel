@@ -1,0 +1,440 @@
+pub type Symbol {
+    name: String,
+    name_offset: u64,
+    binding: u64,
+    kind: u64,
+    other: u8,
+    section_index: u64,
+    value: u64,
+    size: u64,
+}
+
+pub type Relocation {
+    offset: u64,
+    symbol_index: u64,
+    kind: u64,
+    addend: Option[i64],
+}
+
+pub type DynamicEntry {
+    tag: u64,
+    value: u64,
+    name: Option[String],
+}
+
+pub type Note {
+    owner: Bytes,
+    kind: u64,
+    descriptor: Bytes,
+}
+
+// Recheck public record ranges before trusting a caller-supplied section.
+fn entries(
+    b: Bytes,
+    s: SectionHeader,
+    stride: u64,
+    limits: object.Limits,
+) -> Result[u64, object.Error] {
+    if s.entsize != stride || s.size % stride != 0 {
+        return Error(CorruptHeader)
+    }
+    let count = s.size / stride
+    if count > limits.max_symbols {
+        return Error(LimitExceeded)
+    }
+    let _ = object.extent(b, s.offset, count, stride)?
+    Ok(count)
+}
+
+fn extended_indices(
+    b: Bytes,
+    h: Header,
+    sym: SectionHeader,
+    count: u64,
+    limits: object.Limits,
+) -> Result[Option[u64], object.Error] {
+    for i in 1u64 .. h.shnum {
+        let s = section(b, h, i)?
+        if s.kind == SHT_SYMTAB_SHNDX && s.link == sym.index {
+            if entries(b, s, 4, limits)? != count {
+                return Error(InvalidIndex)
+            }
+            return Ok(Some(s.offset))
+        }
+    }
+    Ok(None())
+}
+
+pub fn parse_symbols(
+    b: Bytes,
+    symtab: SectionHeader,
+    strtab: SectionHeader,
+    limits: object.Limits,
+) -> Result[List[Symbol], object.Error] {
+    let h = parse_header(b, limits)?
+    if symtab.kind != SHT_SYMTAB && symtab.kind != SHT_DYNSYM {
+        return Error(CorruptHeader)
+    }
+    if symtab.link != strtab.index || strtab.index >= h.shnum {
+        return Error(InvalidIndex)
+    }
+    validate_strings(b, strtab, limits)?
+    let w = width(h)
+    let e = h.endian
+    let count = entries(b, symtab, 8 + 2 * w, limits)?
+    let mut xbase: Option[u64] = None()
+    let mut left = limits.max_string_bytes
+    let mut out: List[Symbol] = list.new()
+    for i in 0u64 .. count {
+        let p = symtab.offset + i * symtab.entsize
+        let info = if h.is_64 {
+            p + 4
+        } else {
+            p + 12
+        }
+        let name = word(b, p, e)
+        let mut index = half(b, info + 2, e)
+        if index == SHN_XINDEX {
+            if xbase == None() {
+                xbase = extended_indices(b, h, symtab, count, limits)?
+            }
+            let Some(base) = xbase else {
+                return Error(InvalidIndex)
+            }
+            index = word(b, base + 4 * i, e)
+            if index >= h.shnum {
+                return Error(InvalidIndex)
+            }
+        } else if index < 0xff00 && index != 0 && index >= h.shnum {
+            return Error(InvalidIndex)
+        }
+        list.push(
+            mut out,
+            Symbol(
+                name: text(b, strtab, name, mut left)?,
+                name_offset: name,
+                binding: int.widen(b[info] >> 4),
+                kind: int.widen(b[info] & 15),
+                other: b[info + 1],
+                section_index: index,
+                value: field(b, p + w, e, h.is_64),
+                size: field(b, p + 2 * w, e, h.is_64),
+            ),
+        )
+    }
+    Ok(take out)
+}
+
+pub fn parse_relocations(
+    b: Bytes,
+    s: SectionHeader,
+    limits: object.Limits,
+) -> Result[List[Relocation], object.Error] {
+    let h = parse_header(b, limits)?
+    if s.kind != SHT_REL && s.kind != SHT_RELA {
+        return Error(CorruptHeader)
+    }
+    let w = width(h)
+    let stride = if s.kind == SHT_REL {
+        2 * w
+    } else {
+        3 * w
+    }
+    let count = entries(b, s, stride, limits)?
+    let mut out: List[Relocation] = list.new()
+    for i in 0u64 .. count {
+        let p = s.offset + i * stride
+        let info = field(b, p + w, h.endian, h.is_64)
+        let mut addend: Option[i64] = None()
+        if s.kind == SHT_RELA {
+            let raw = field(b, p + 2 * w, h.endian, h.is_64)
+            if h.is_64 {
+                addend = Some(int.truncate(raw))
+            } else {
+                let signed: i32 = int.truncate(raw)
+                addend = Some(int.widen(signed))
+            }
+        }
+        let index = if h.is_64 {
+            info >> 32
+        } else {
+            info >> 8
+        }
+        let kind = if h.is_64 {
+            info & 0xffffffff
+        } else {
+            info & 255
+        }
+        list.push(
+            mut out,
+            Relocation(
+                offset: field(b, p, h.endian, h.is_64),
+                symbol_index: index,
+                kind: kind,
+                addend: addend,
+            ),
+        )
+    }
+    Ok(take out)
+}
+
+pub fn parse_dynamic(
+    b: Bytes,
+    s: SectionHeader,
+    limits: object.Limits,
+) -> Result[List[DynamicEntry], object.Error] {
+    let h = parse_header(b, limits)?
+    if s.kind != SHT_DYNAMIC {
+        return Error(CorruptHeader)
+    }
+    let w = width(h)
+    let count = entries(b, s, 2 * w, limits)?
+    let strtab = section(b, h, s.link)?
+    let mut left = limits.max_string_bytes
+    let mut out: List[DynamicEntry] = list.new()
+    for i in 0u64 .. count {
+        let p = s.offset + i * 2 * w
+        let tag = field(b, p, h.endian, h.is_64)
+        if tag == DT_NULL {
+            return Ok(take out)
+        }
+        let value = field(b, p + w, h.endian, h.is_64)
+        let mut name: Option[String] = None()
+        if tag == DT_NEEDED || tag == DT_SONAME || tag == DT_RPATH || tag == DT_RUNPATH {
+            validate_strings(b, strtab, limits)?
+            name = Some(text(b, strtab, value, mut left)?)
+        }
+        list.push(mut out, DynamicEntry(tag: tag, value: value, name: take name))
+    }
+    Error(CorruptHeader)
+}
+
+// Without section headers DT_STRTAB is a virtual address. Only the file-backed
+// part of a PT_LOAD may supply bytes, even if p_memsz extends beyond it.
+fn mapped_strings(
+    segments: List[ProgramHeader],
+    addr: u64,
+    size: u64,
+) -> Result[u64, object.Error] {
+    for s in segments {
+        if s.kind == PT_LOAD && addr >= s.vaddr {
+            let delta = addr - s.vaddr
+            if delta <= s.filesz && size <= s.filesz - delta {
+                return Ok(s.offset + delta)
+            }
+        }
+    }
+    Error(InvalidOffset)
+}
+
+fn segment_libraries(
+    b: Bytes,
+    h: Header,
+    segments: List[ProgramHeader],
+    dyn: ProgramHeader,
+    limits: object.Limits,
+) -> Result[List[String], object.Error] {
+    let w = width(h)
+    if dyn.filesz % (2 * w) != 0 {
+        return Error(CorruptHeader)
+    }
+    let count = dyn.filesz / (2 * w)
+    if count > limits.max_symbols {
+        return Error(LimitExceeded)
+    }
+    let mut addr: Option[u64] = None()
+    let mut size = 0u64
+    let mut offsets: List[u64] = list.new()
+    let mut terminated = false
+    for i in 0u64 .. count {
+        let p = dyn.offset + i * 2 * w
+        let tag = field(b, p, h.endian, h.is_64)
+        let value = field(b, p + w, h.endian, h.is_64)
+        if tag == DT_NULL {
+            terminated = true
+            break
+        }
+        if tag == DT_NEEDED {
+            list.push(mut offsets, value)
+        }
+        if tag == DT_STRTAB {
+            addr = Some(value)
+        }
+        if tag == DT_STRSZ {
+            size = value
+        }
+    }
+    if !terminated {
+        return Error(CorruptHeader)
+    }
+    let mut out: List[String] = list.new()
+    if list.len(offsets) == 0 {
+        return Ok(take out)
+    }
+    let Some(va) = addr else {
+        return Error(BadStringTable)
+    }
+    if size > limits.max_string_bytes {
+        return Error(LimitExceeded)
+    }
+    let start = mapped_strings(segments, va, size)?
+    if size == 0 || b[start] != 0 || b[start + size - 1] != 0 {
+        return Error(BadStringTable)
+    }
+    let mut left = limits.max_string_bytes
+    for n in offsets {
+        if n >= size {
+            return Error(BadStringTable)
+        }
+        list.push(mut out, object.cstring(b, start + n, start + size, mut left)?)
+    }
+    Ok(take out)
+}
+
+pub fn needed_libraries(b: Bytes, limits: object.Limits) -> Result[List[String], object.Error] {
+    let h = parse_header(b, limits)?
+    let mut out: List[String] = list.new()
+    for i in 0u64 .. h.shnum {
+        let s = section(b, h, i)?
+        if s.kind == SHT_DYNAMIC {
+            let table = parse_dynamic(b, s, limits)?
+            for item in table {
+                if item.tag == DT_NEEDED {
+                    let Some(name) = item.name else {
+                        return Error(BadStringTable)
+                    }
+                    list.push(mut out, clone(name))
+                }
+            }
+            return Ok(take out)
+        }
+    }
+    let segments = parse_segments(b, limits)?
+    for seg in segments {
+        if seg.kind == PT_DYNAMIC {
+            return segment_libraries(b, h, segments, seg, limits)
+        }
+    }
+    Ok(take out)
+}
+
+fn aligned(p: u64, alignment: u64, end: u64) -> Result[u64, object.Error] {
+    let pad = (alignment - p % alignment) % alignment
+    if pad > end - p {
+        return Error(Truncated)
+    }
+    Ok(p + pad)
+}
+
+fn notes(
+    b: Bytes,
+    e: object.Endian,
+    start: u64,
+    size: u64,
+    align: u64,
+    mut budget: object.Limits,
+    build_only: bool,
+) -> Result[List[Note], object.Error] {
+    let end = object.extent(b, start, size, 1)?
+    if align > 4 && align != 8 {
+        return Error(CorruptHeader)
+    }
+    let alignment: u64 = if align == 8 {
+        8
+    } else {
+        4
+    }
+    let mut out: List[Note] = list.new()
+    let mut p = start
+    while p < end {
+        if budget.max_symbols == 0 {
+            return Error(LimitExceeded)
+        }
+        budget.max_symbols -= 1
+        if end - p < 12 {
+            return Error(Truncated)
+        }
+        let n = word(b, p, e)
+        let d = word(b, p + 4, e)
+        let kind = word(b, p + 8, e)
+        p += 12
+        if n > end - p {
+            return Error(Truncated)
+        }
+        if n > budget.max_string_bytes {
+            return Error(LimitExceeded)
+        }
+        budget.max_string_bytes -= n
+        let stop = if n != 0 && b[p + n - 1] == 0 {
+            p + n - 1
+        } else {
+            p + n
+        }
+        let owner = list.slice(b, p, stop)
+        p = start + aligned(p + n - start, alignment, size)?
+        if d > end - p {
+            return Error(Truncated)
+        }
+        let next = start + aligned(p + d - start, alignment, size)?
+        if !build_only || (kind == NT_GNU_BUILD_ID && owner == b"GNU") {
+            list.push(
+                mut out,
+                Note(owner: clone(owner), kind: kind, descriptor: clone(list.slice(b, p, p + d))),
+            )
+            if build_only {
+                break
+            }
+        }
+        p = next
+    }
+    Ok(take out)
+}
+
+pub fn parse_notes(
+    b: Bytes,
+    s: SectionHeader,
+    limits: object.Limits,
+) -> Result[List[Note], object.Error] {
+    let h = parse_header(b, limits)?
+    if s.kind != SHT_NOTE {
+        return Error(CorruptHeader)
+    }
+    let mut budget = limits
+    notes(b, h.endian, s.offset, s.size, s.addralign, mut budget, false)
+}
+
+pub fn build_id(b: Bytes, limits: object.Limits) -> Result[Option[Bytes], object.Error] {
+    let h = parse_header(b, limits)?
+    let mut budget = limits
+    let mut found_notes = false
+    for i in 0u64 .. h.shnum {
+        let s = section(b, h, i)?
+        if s.kind == SHT_NOTE {
+            found_notes = true
+            let mut ids = notes(b, h.endian, s.offset, s.size, s.addralign, mut budget, true)?
+            if list.len(ids) != 0 {
+                return Ok(Some(replace(mut ids[0].descriptor, list.new())))
+            }
+        }
+    }
+    if !found_notes {
+        let segments = parse_segments(b, limits)?
+        for seg in segments {
+            if seg.kind == PT_NOTE {
+                let mut ids = notes(
+                    b,
+                    h.endian,
+                    seg.offset,
+                    seg.filesz,
+                    seg.align,
+                    mut budget,
+                    true,
+                )?
+                if list.len(ids) != 0 {
+                    return Ok(Some(replace(mut ids[0].descriptor, list.new())))
+                }
+            }
+        }
+    }
+    Ok(None())
+}

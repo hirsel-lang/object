@@ -1,0 +1,306 @@
+//! Unix archives. Thin members describe external objects without opening them.
+
+pub type Member {
+    name: String,
+    mtime: u64,
+    uid: u64,
+    gid: u64,
+    mode: u64,
+    data_offset: u64,
+    data_size: u64,
+}
+
+pub type Input {
+    name: String,
+    data: Bytes
+}
+
+fn number(b: Bytes, start: u64, end: u64, radix: u64, required: bool) -> Result[u64, object.Error] {
+    // At most 15 decimal digits, including extended-name references.
+    let mut p = start
+    while p < end && b[p] == 32 {
+        p += 1
+    }
+    if p == end && !required {
+        return Ok(0)
+    }
+    if radix == 8 && end - p >= 2 && b[p] == 48 && b[p + 1] == 111 {
+        p += 2
+    }
+    let first = p
+    let mut value = 0u64
+    while p < end && b[p] != 32 {
+        if b[p] < 48 || int.widen(b[p] - 48) >= radix {
+            return Error(CorruptHeader)
+        }
+        value = value * radix + int.widen(b[p] - 48)
+        p += 1
+    }
+    if p == first {
+        return Error(CorruptHeader)
+    }
+    while p < end {
+        if b[p] != 32 {
+            return Error(CorruptHeader)
+        }
+        p += 1
+    }
+    Ok(value)
+}
+
+fn decode(b: Bytes, start: u64, end: u64, mut left: u64) -> Result[String, object.Error] {
+    if end == start {
+        return Error(BadStringTable)
+    }
+    if end - start > left {
+        return Error(LimitExceeded)
+    }
+    left -= end - start
+    if option.is_some(list.find_byte(b, start, end, 0)) {
+        return Error(BadStringTable)
+    }
+    match string.from_utf8(clone(list.slice(b, start, end))) {
+        Ok(take name) => Ok(take name),
+        Error(_) => Error(BadStringTable),
+    }
+}
+
+fn gnu_name(
+    b: Bytes,
+    start: u64,
+    end: u64,
+    index: u64,
+    mut left: u64,
+) -> Result[String, object.Error] {
+    if index >= end - start {
+        return Error(InvalidIndex)
+    }
+    let p = start + index
+    if index != 0 && b[p - 1] != 10 {
+        return Error(InvalidIndex)
+    }
+    let stop = p + order.min(end - p, int.saturating_add(left, 2))
+    let Some(z) = list.find_byte(b, p, stop, 10) else {
+        if stop < end {
+            return Error(LimitExceeded)
+        }
+        return Error(BadStringTable)
+    }
+    if z == p || b[z - 1] != 47 {
+        return Error(BadStringTable)
+    }
+    decode(b, p, z - 1, mut left)
+}
+
+fn bsd_index(name: String) -> bool {
+    name == "__.SYMDEF"
+        || name == "__.SYMDEF SORTED"
+        || name == "__.SYMDEF_64"
+        || name == "__.SYMDEF_64 SORTED"
+}
+
+fn read(b: Bytes, limits: object.Limits, metadata: bool) -> Result[List[Member], object.Error] {
+    if list.len(b) < 8 {
+        return Error(Truncated)
+    }
+    if object.sniff(b) != Ar {
+        return Error(BadMagic)
+    }
+    let thin = list.slice(b, 0, 8) == b"!<thin>\n"
+    let mut out: List[Member] = list.new()
+    let mut p = 8u64
+    let mut remaining = limits.max_archive_members
+    let mut left = limits.max_string_bytes
+    let mut names = 0u64
+    let mut names_end = 0u64
+    while p < list.len(b) {
+        if remaining == 0 {
+            return Error(LimitExceeded)
+        }
+        remaining -= 1
+        let body = object.extent(b, p, 1, 60)?
+        if b[p + 58] != 96 || b[p + 59] != 10 {
+            return Error(CorruptHeader)
+        }
+        let size = number(b, p + 48, p + 58, 10, true)?
+        let mut stop = p + 16
+        while stop > p && b[stop - 1] == 32 {
+            stop -= 1
+        }
+        let raw = list.slice(b, p, stop)
+        let special = raw == b"//" || raw == b"/" || raw == b"/SYM64/"
+        let external = thin && !special
+        let end = if external {
+            body
+        } else {
+            object.extent(b, body, size, 1)?
+        }
+        let mut prefix = 0u64
+        let name = if special {
+            if raw == b"//" {
+                if names != 0 {
+                    return Error(CorruptHeader)
+                }
+                if size > limits.max_string_bytes {
+                    return Error(LimitExceeded)
+                }
+                names = body
+                names_end = end
+            }
+            decode(b, p, stop, mut left)?
+        } else if b[p] == 47 {
+            let index = number(b, p + 1, stop, 10, true)?
+            gnu_name(b, names, names_end, index, mut left)?
+        } else if list.slice(b, p, p + 3) == b"#1/" {
+            prefix = number(b, p + 3, stop, 10, true)?
+            if external || prefix > size {
+                return Error(CorruptHeader)
+            }
+            if prefix > left {
+                return Error(LimitExceeded)
+            }
+            let mut last = body + prefix
+            while last > body && b[last - 1] == 0 {
+                last -= 1
+            }
+            decode(b, body, last, mut left)?
+        } else {
+            if stop > p && b[stop - 1] == 47 {
+                stop -= 1
+            }
+            decode(b, p, stop, mut left)?
+        }
+        let mtime = number(b, p + 16, p + 28, 10, false)?
+        let uid = number(b, p + 28, p + 34, 10, false)?
+        let gid = number(b, p + 34, p + 40, 10, false)?
+        let mode = number(b, p + 40, p + 48, 8, false)?
+        if metadata || (!special && !bsd_index(name)) {
+            let offset = if external {
+                0u64
+            } else {
+                body + prefix
+            }
+            list.push(
+                mut out,
+                Member(
+                    name: take name,
+                    mtime: mtime,
+                    uid: uid,
+                    gid: gid,
+                    mode: mode,
+                    data_offset: offset,
+                    data_size: size - prefix,
+                ),
+            )
+        }
+        p = end
+        if !external && size % 2 == 1 {
+            if p == list.len(b) {
+                return Error(Truncated)
+            }
+            if b[p] != 10 {
+                return Error(CorruptHeader)
+            }
+            p += 1
+        }
+    }
+    Ok(take out)
+}
+
+/// List ordinary members in physical order.
+pub fn parse(b: Bytes, limits: object.Limits) -> Result[List[Member], object.Error] {
+    read(b, limits, false)
+}
+
+/// Include GNU name and symbol tables and BSD symbol indexes as raw members.
+pub fn parse_all(b: Bytes, limits: object.Limits) -> Result[List[Member], object.Error] {
+    read(b, limits, true)
+}
+
+pub fn member_data(b: Bytes, member: Member) -> Result[Bytes, object.Error] {
+    if member.data_offset == 0 {
+        return Error(InvalidOffset)
+    }
+    object.data(b, member.data_offset, member.data_size)
+}
+
+pub fn find_member(members: List[Member], name: String) -> Option[Member] {
+    for member in members {
+        if member.name == name {
+            return Some(clone(member))
+        }
+    }
+    None()
+}
+
+fn long_name(name: Bytes) -> bool {
+    list.len(name) > 15 || option.is_some(list.find_byte(name, 0, list.len(name), 47))
+}
+
+fn header(mut out: Bytes, name: Bytes, size: u64) -> Result[(), object.Error] {
+    if size > 9999999999 || list.len(name) > 16 {
+        return Error(Overflow)
+    }
+    let p = list.len(out)
+    list.fill(mut out, 60, 32)
+    list.copy_from_slice(mut out, p, name)
+    if name != b"//" {
+        list.copy_from_slice(mut out, p + 16, b"0           0     0     644")
+    }
+    let length = "\(size)"
+    list.copy_from_slice(mut out, p + 48, string.as_bytes(length))
+    out[p + 58] = 96
+    out[p + 59] = 10
+    Ok(())
+}
+
+fn append_body(mut out: Bytes, data: Bytes) {
+    list.append(mut out, data)
+    if list.len(data) % 2 != 0 {
+        list.push(mut out, 10)
+    }
+}
+
+/// Deterministic GNU archive in input order. Ownership and timestamps are zero.
+pub fn write(members: List[Input]) -> Result[Bytes, object.Error] {
+    let mut names: Bytes = list.new()
+    for member in members {
+        let name = string.as_bytes(member.name)
+        let n = list.len(name)
+        if n == 0
+            || bsd_index(member.name)
+            || option.is_some(list.find_byte(name, 0, n, 0))
+            || option.is_some(list.find_byte(name, 0, n, 10)) {
+            return Error(BadStringTable)
+        }
+        if long_name(name) {
+            if n > 9999999997 || list.len(names) > 9999999997 - n {
+                return Error(Overflow)
+            }
+            list.append(mut names, name)
+            list.append(mut names, b"/\n")
+        }
+    }
+    let mut out: Bytes = b"!<arch>\n"
+    if list.len(names) != 0 {
+        if list.len(names) % 2 == 1 {
+            list.push(mut names, 10)
+        }
+        header(mut out, b"//", list.len(names))?
+        append_body(mut out, names)
+    }
+    let mut offset = 0u64
+    for member in members {
+        let name = string.as_bytes(member.name)
+        let label = if long_name(name) {
+            let reference = "/\(offset)"
+            offset += list.len(name) + 2
+            take reference
+        } else {
+            "\(member.name)/"
+        }
+        header(mut out, string.as_bytes(label), list.len(member.data))?
+        append_body(mut out, member.data)
+    }
+    Ok(take out)
+}

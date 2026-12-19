@@ -1,0 +1,182 @@
+@test
+fn ar_gnu_wire() -> Result[(), ()] {
+    let files: List[
+        ar.Input,
+    ] = [
+        ar.Input(name: "first.o", data: b"odd"),
+        ar.Input(name: "quite-a-long-name.o", data: b"even"),
+    ]
+    let b = result.unwrap(ar.write(files))
+    check(b == gnu_archive(), "ar rcD wire format")
+    let l = object.default_limits()
+    let parsed = result.unwrap(ar.parse(b, l))
+    check(
+        list.len(parsed) == 2 && parsed[0].name == "first.o" && parsed[0].mode == 420,
+        "ordinary entry",
+    )
+    let Some(m) = ar.find_member(parsed, "quite-a-long-name.o") else {
+        fail("long name")
+    }
+    check(ar.member_data(b, m) == Ok(b"even"), "long body")
+    let all = result.unwrap(ar.parse_all(b, l))
+    check(list.len(all) == 3 && all[0].name == "//", "name table")
+    Ok(())
+}
+
+@test
+fn ar_thin_references() -> Result[(), ()] {
+    let b = gnu_thin()
+    let members = result.unwrap(ar.parse(b, object.default_limits()))
+    check(
+        list.len(members) == 2
+            && members[0].data_size == 3
+            && members[1].name == "quite-a-long-name.o",
+        "thin member traversal",
+    )
+    check(members[1].data_offset == 0 && members[1].data_size == 4, "external body")
+    rejected(ar.member_data(b, members[0]), InvalidOffset)
+    Ok(())
+}
+
+@test
+fn ar_debian_container() -> Result[(), ()] {
+    let files: List[
+        ar.Input,
+    ] = [
+        ar.Input(name: "debian-binary", data: b"2.0\n"),
+        ar.Input(name: "control.tar.xz", data: b"xyz"),
+        ar.Input(name: "data.tar.zst", data: b"abcd"),
+    ]
+    let b = result.unwrap(ar.write(files))
+    let members = result.unwrap(ar.parse(b, object.default_limits()))
+    check(list.len(members) == 3 && members[2].name == "data.tar.zst", "deb members")
+    check(
+        ar.member_data(b, members[0]) == Ok(b"2.0\n")
+            && ar.member_data(b, members[2]) == Ok(b"abcd"),
+        "deb payloads",
+    )
+    Ok(())
+}
+
+@test
+fn ar_round_trip() -> Result[(), ()] {
+    let files: List[
+        ar.Input,
+    ] = [
+        ar.Input(name: "a b", data: b""),
+        ar.Input(name: "path/to/a", data: b"\x00\xff\x00"),
+        ar.Input(name: "0123456789abcdef", data: b"two"),
+        ar.Input(name: "a b", data: b"duplicate"),
+    ]
+    let b = result.unwrap(ar.write(files))
+    check(ar.write(files) == Ok(clone(b)), "determinism")
+    let members = result.unwrap(ar.parse(b, object.default_limits()))
+    check(list.len(members) == list.len(files), "member count")
+    for i in 0u64 .. list.len(files) {
+        check(
+            members[i].name == files[i].name
+                && members[i].mtime == 0
+                && members[i].data_offset % 2 == 0,
+            "member order",
+        )
+        check(result.unwrap(ar.member_data(b, members[i])) == files[i].data, "round trip")
+    }
+    check(ar.write([]) == Ok(b"!<arch>\n"), "empty archive")
+    rejected(ar.write([ar.Input(name: "bad\nname", data: b"")]), BadStringTable)
+    rejected(ar.write([ar.Input(name: "", data: b"")]), BadStringTable)
+    Ok(())
+}
+
+@test
+fn ar_bsd_extended() -> Result[(), ()] {
+    let mut b: Bytes = b"!<arch>\n#1/20           1487552916  501   20    100644  23        `\n"
+    list.append(mut b, b"with a long name.o\x00\x00abc\n")
+    list.append(mut b, b"short           0           0     0     644     2         `\nok")
+    let members = result.unwrap(ar.parse(b, object.default_limits()))
+    let m = members[0]
+    check(
+        m.name == "with a long name.o"
+            && m.mtime == 1487552916
+            && m.uid == 501
+            && m.gid == 20
+            && m.mode == 33188,
+        "BSD metadata",
+    )
+    check(
+        ar.member_data(b, m) == Ok(b"abc") && ar.member_data(b, members[1]) == Ok(b"ok"),
+        "BSD padding",
+    )
+    Ok(())
+}
+
+@test
+fn ar_indexes() -> Result[(), ()] {
+    let mut b: Bytes =
+        b"!<arch>\n/                                               4         `\n\x00\x00\x00\x00"
+    list.append(
+        mut b,
+        b"/SYM64/                                         8         `\n\x00\x00\x00\x00\x00\x00\x00\x00",
+    )
+    list.append(
+        mut b,
+        b"#1/12           0           0     0     644     16        `\n__.SYMDEF\x00\x00\x00abcd",
+    )
+    let l = object.default_limits()
+    let members = result.unwrap(ar.parse_all(b, l))
+    check(
+        list.len(members) == 3 && members[1].name == "/SYM64/" && members[2].name == "__.SYMDEF",
+        "symbol tables",
+    )
+    check(list.len(result.unwrap(ar.parse(b, l))) == 0, "index filtering")
+    Ok(())
+}
+
+@test
+fn ar_bad_headers() -> Result[(), ()] {
+    let l = object.default_limits()
+    rejected(ar.parse(b"!<arch>", l), Truncated)
+    rejected(ar.parse(b"not an ar", l), BadMagic)
+    rejected(ar.parse(b"!<arch>\nx", l), Truncated)
+    let mut b: Bytes =
+        b"!<arch>\nfoo.txt         1487552916  501   20    100644  whatever  `\nabc\n"
+    rejected(ar.parse(b, l), CorruptHeader)
+    list.copy_from_slice(mut b, 56, b"3         ")
+    rejected(ar.parse(list.slice(b, 0, 71), l), Truncated)
+    b[71] = 0
+    rejected(ar.parse(b, l), CorruptHeader)
+    b[71] = 10
+    b[48] = 57
+    rejected(ar.parse(b, l), CorruptHeader)
+    b[48] = 49
+    b[66] = 0
+    rejected(ar.parse(b, l), CorruptHeader)
+    Ok(())
+}
+
+@test
+fn ar_bad_names() -> Result[(), ()] {
+    let l = object.default_limits()
+    let mut b: Bytes = b"!<arch>\n#1/5            0           0     0     644     4         `\nxxxx"
+    rejected(ar.parse(b, l), CorruptHeader)
+    b[11] = 120
+    rejected(ar.parse(b, l), CorruptHeader)
+    let mut g = gnu_archive()
+    g[155] = 49
+    rejected(ar.parse(g, l), InvalidIndex)
+    g[155] = 48
+    g[87] = 120
+    rejected(ar.parse(g, l), BadStringTable)
+    Ok(())
+}
+
+@test
+fn ar_limits() -> Result[(), ()] {
+    let b = gnu_archive()
+    let mut l = object.default_limits()
+    l.max_archive_members = 2
+    rejected(ar.parse(b, l), LimitExceeded)
+    l.max_archive_members = 3
+    l.max_string_bytes = 24
+    rejected(ar.parse(b, l), LimitExceeded)
+    Ok(())
+}

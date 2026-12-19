@@ -1,0 +1,394 @@
+//! Mach-O 64 and universal containers in either byte order.
+pub const LC_SEGMENT_64: u64 = 0x19
+
+pub const LC_SYMTAB: u64 = 2
+
+pub const LC_DYSYMTAB: u64 = 0xb
+
+pub const LC_LOAD_DYLIB: u64 = 0xc
+
+pub const LC_ID_DYLIB: u64 = 0xd
+
+pub const LC_LOAD_WEAK_DYLIB: u64 = 0x80000018
+
+pub const LC_REEXPORT_DYLIB: u64 = 0x8000001f
+
+pub const LC_LOAD_UPWARD_DYLIB: u64 = 0x80000023
+
+pub const LC_RPATH: u64 = 0x8000001c
+
+pub const LC_UUID: u64 = 0x1b
+
+pub const LC_BUILD_VERSION: u64 = 0x32
+
+pub const CPU_TYPE_X86_64: u64 = 0x01000007
+
+pub const CPU_TYPE_ARM64: u64 = 0x0100000c
+
+pub type FatArch {
+    cpu_type: u64,
+    cpu_subtype: u64,
+    offset: u64,
+    size: u64,
+    align: u64,
+}
+
+pub type Header {
+    endian: object.Endian,
+    cpu_type: u64,
+    cpu_subtype: u64,
+    file_type: u64,
+    ncmds: u64,
+    sizeofcmds: u64,
+    flags: u64,
+    reserved: u64,
+}
+
+pub type LoadCommand {
+    cmd: u64,
+    cmdsize: u64,
+    offset: u64
+}
+
+pub type Segment64 {
+    name: String,
+    vmaddr: u64,
+    vmsize: u64,
+    fileoff: u64,
+    filesize: u64,
+    maxprot: u64,
+    initprot: u64,
+    flags: u64,
+    sections: List[Section64],
+}
+
+pub type Section64 {
+    sectname: String,
+    segname: String,
+    addr: u64,
+    size: u64,
+    offset: u64,
+    align: u64,
+    reloff: u64,
+    nreloc: u64,
+    flags: u64,
+    reserved1: u64,
+    reserved2: u64,
+    reserved3: u64,
+}
+
+pub type Symbol64 {
+    name: String,
+    strx: u64,
+    kind: u8,
+    sect: u8,
+    desc: u64,
+    value: u64,
+}
+
+pub type DylibCommand {
+    cmd: u64,
+    name: String,
+    timestamp: u64,
+    current_version: u64,
+    compatibility_version: u64,
+}
+
+pub type BuildTool {
+    tool: u64,
+    version: u64
+}
+
+pub type BuildVersion {
+    platform: u64,
+    minos: u64,
+    sdk: u64,
+    tools: List[BuildTool]
+}
+
+pub type Uuid {
+    value: Bytes
+}
+
+pub type Symtab {
+    symoff: u64,
+    nsyms: u64,
+    stroff: u64,
+    strsize: u64
+}
+
+pub type Dysymtab {
+    ilocalsym: u64,
+    nlocalsym: u64,
+    iextdefsym: u64,
+    nextdefsym: u64,
+    iundefsym: u64,
+    nundefsym: u64,
+    indirectsymoff: u64,
+    nindirectsyms: u64,
+}
+
+pub type Image {
+    header: Header,
+    commands: List[LoadCommand],
+    segments: List[Segment64],
+    dylibs: List[DylibCommand],
+    paths: List[String],
+    id: Option[Uuid],
+    builds: List[BuildVersion],
+    symtab: Option[Symtab],
+    dysymtab: Option[Dysymtab],
+}
+
+fn half(b: Bytes, p: u64, e: object.Endian) -> u64 {
+    let n: u16 = if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+    int.widen(n)
+}
+
+fn word(b: Bytes, p: u64, e: object.Endian) -> u64 {
+    let n: u32 = if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+    int.widen(n)
+}
+
+fn wide(b: Bytes, p: u64, e: object.Endian) -> u64 {
+    if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+}
+
+pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], object.Error] {
+    if list.len(b) < 8 {
+        return Error(Truncated)
+    }
+    let kind = object.sniff(b)
+    if kind != MachOFat32 && kind != MachOFat64 {
+        return Error(BadMagic)
+    }
+    let e: object.Endian = if b[0] == 0xca {
+        Big
+    } else {
+        Little
+    }
+    let n = word(b, 4, e)
+    if n == 0 {
+        return Error(CorruptHeader)
+    }
+    if n > limits.max_segments {
+        return Error(LimitExceeded)
+    }
+    let stride: u64 = if kind == MachOFat32 {
+        20
+    } else {
+        32
+    }
+    let end = object.extent(b, 8, n, stride)?
+    let mut out: List[FatArch] = list.new()
+    let mut cpus: List[u64] = list.new()
+    for i in 0u64 .. n {
+        let p = 8 + i * stride
+        let offset = if stride == 20 {
+            word(b, p + 8, e)
+        } else {
+            wide(b, p + 8, e)
+        }
+        let size = if stride == 20 {
+            word(b, p + 12, e)
+        } else {
+            wide(b, p + 16, e)
+        }
+        let align = if stride == 20 {
+            word(b, p + 16, e)
+        } else {
+            word(b, p + 24, e)
+        }
+        if size == 0 || offset < end || align >= 64 || (offset >> align) << align != offset {
+            return Error(InvalidOffset)
+        }
+        let _ = object.extent(b, offset, size, 1)?
+        list.push(mut cpus, wide(b, p, e))
+        list.push(
+            mut out,
+            FatArch(
+                cpu_type: word(b, p, e),
+                cpu_subtype: word(b, p + 4, e),
+                offset: offset,
+                size: size,
+                align: align,
+            ),
+        )
+    }
+    // Preserve file order in the result. Check overlaps in address order.
+    let mut sorted = clone(out)
+    list.sort(
+        mut sorted,
+        fn(a: FatArch, b: FatArch) -> Order {
+            order.compare(a.offset, b.offset)
+        },
+    )
+    list.sort(
+        mut cpus,
+        fn(a: u64, b: u64) -> Order {
+            order.compare(a, b)
+        },
+    )
+    for i in 1u64 .. n {
+        if cpus[i - 1] == cpus[i] {
+            return Error(CorruptHeader)
+        }
+        if sorted[i - 1].offset + sorted[i - 1].size > sorted[i].offset {
+            return Error(InvalidOffset)
+        }
+    }
+    Ok(take out)
+}
+
+pub fn arch_data(b: Bytes, arch: FatArch) -> Result[Bytes, object.Error] {
+    object.data(b, arch.offset, arch.size)
+}
+
+pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Error] {
+    if list.len(b) < 4 {
+        return Error(Truncated)
+    }
+    if object.sniff(b) == MachO32 {
+        return Error(UnsupportedClass)
+    }
+    if object.sniff(b) != MachO64 {
+        return Error(BadMagic)
+    }
+    if list.len(b) < 32 {
+        return Error(Truncated)
+    }
+    let e: object.Endian = if b[0] == 0xfe {
+        Big
+    } else {
+        Little
+    }
+    let n = word(b, 16, e)
+    let size = word(b, 20, e)
+    if n > limits.max_load_commands {
+        return Error(LimitExceeded)
+    }
+    if size % 8 != 0 || n > size / 8 {
+        return Error(CorruptHeader)
+    }
+    let _ = object.extent(b, 32, size, 1)?
+    Ok(Header(
+        endian: e,
+        cpu_type: word(b, 4, e),
+        cpu_subtype: word(b, 8, e),
+        file_type: word(b, 12, e),
+        ncmds: n,
+        sizeofcmds: size,
+        flags: word(b, 24, e),
+        reserved: word(b, 28, e),
+    ))
+}
+
+fn fixed(b: Bytes, p: u64, mut left: u64) -> Result[String, object.Error] {
+    let end = match list.find_byte(b, p, p + 16, 0) {
+        Some(z) => z,
+        None() => p + 16,
+    }
+    if end - p > left {
+        return Error(LimitExceeded)
+    }
+    left -= end - p
+    match string.from_utf8(clone(list.slice(b, p, end))) {
+        Ok(take name) => Ok(take name),
+        Error(_) => Error(BadStringTable),
+    }
+}
+
+fn virtual_only(flags: u64) -> bool {
+    let kind = flags & 255
+    kind == 1 || kind == 12 || kind == 18
+}
+
+pub fn section_data(b: Bytes, s: Section64) -> Result[Bytes, object.Error] {
+    if virtual_only(s.flags) {
+        return Ok(list.new())
+    }
+    object.data(b, s.offset, s.size)
+}
+
+fn segment(
+    b: Bytes,
+    h: Header,
+    c: LoadCommand,
+    mut sections_left: u64,
+    mut left: u64,
+) -> Result[Segment64, object.Error] {
+    if c.cmdsize < 72 {
+        return Error(CorruptHeader)
+    }
+    let p = c.offset
+    let e = h.endian
+    let n = word(b, p + 64, e)
+    if n > sections_left {
+        return Error(LimitExceeded)
+    }
+    sections_left -= n
+    if 72 + 80 * n != c.cmdsize {
+        return Error(CorruptHeader)
+    }
+    let fileoff = wide(b, p + 40, e)
+    let filesize = wide(b, p + 48, e)
+    let end = object.extent(b, fileoff, filesize, 1)?
+    let mut sections: List[Section64] = list.new()
+    for i in 0u64 .. n {
+        let q = p + 72 + 80 * i
+        let offset = word(b, q + 48, e)
+        let size = wide(b, q + 40, e)
+        let flags = word(b, q + 64, e)
+        if !virtual_only(flags) && size != 0 {
+            let stop = object.extent(b, offset, size, 1)?
+            if offset < fileoff || stop > end || offset < 32 + h.sizeofcmds {
+                return Error(InvalidOffset)
+            }
+        }
+        let reloff = word(b, q + 56, e)
+        let nreloc = word(b, q + 60, e)
+        if nreloc != 0 {
+            let _ = object.extent(b, reloff, nreloc, 8)?
+        }
+        list.push(
+            mut sections,
+            Section64(
+                sectname: fixed(b, q, mut left)?,
+                segname: fixed(b, q + 16, mut left)?,
+                addr: wide(b, q + 32, e),
+                size: size,
+                offset: offset,
+                align: word(b, q + 52, e),
+                reloff: reloff,
+                nreloc: nreloc,
+                flags: flags,
+                reserved1: word(b, q + 68, e),
+                reserved2: word(b, q + 72, e),
+                reserved3: word(b, q + 76, e),
+            ),
+        )
+    }
+    Ok(Segment64(
+        name: fixed(b, p + 8, mut left)?,
+        vmaddr: wide(b, p + 24, e),
+        vmsize: wide(b, p + 32, e),
+        fileoff: fileoff,
+        filesize: filesize,
+        maxprot: word(b, p + 56, e),
+        initprot: word(b, p + 60, e),
+        flags: word(b, p + 68, e),
+        sections: take sections,
+    ))
+}

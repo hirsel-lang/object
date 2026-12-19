@@ -1,0 +1,30 @@
+pkg_v1.Package(
+    name: "hirsel.ai/object",
+    version: "1.0.0",
+    min_hirsel: "0.5.0",
+    description: Some("Bounded ELF, Mach-O, and Unix archive inspection and deterministic ar writing."),
+    topics: Some(["object", "elf", "macho", "ar", "formats"]),
+    charge: ChargeV1,
+    sources: [
+        ("object.hirsel", "object"),
+        ("elf.hirsel", "elf"),
+        ("elf_constants.hirsel", "elf"),
+        ("elf_tables.hirsel", "elf"),
+        ("macho.hirsel", "macho"),
+        ("macho_commands.hirsel", "macho"),
+        ("ar.hirsel", "ar"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    tests: Some(Tests(
+        sources: [
+            ("laws.hirsel", "laws"),
+            ("elf_laws.hirsel", "laws"),
+            ("macho_laws.hirsel", "laws"),
+            ("ar_laws.hirsel", "laws"),
+            ("fixtures.hirsel", "laws"),
+        ],
+        root_limit: Some(67108864),
+        grants: [],
+        runs: [],
+    )),
+)

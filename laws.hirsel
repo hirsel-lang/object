@@ -1,0 +1,51 @@
+fn check(ok: bool, message: String) {
+    if !ok {
+        fail(clone(message))
+    }
+}
+
+@test
+fn prefixes() -> Result[(), ()] {
+    check(object.sniff(b"") == Unknown, "empty")
+    check(object.sniff(b"\x7fELF") == Unknown, "no class")
+    check(object.sniff(b"\x7fELF\x01") == Elf32, "ELF32")
+    check(object.sniff(b"\x7fELF\x02") == Elf64, "ELF64")
+    check(object.sniff(b"\xce\xfa\xed\xfe") == MachO32, "32-bit Mach")
+    check(object.sniff(b"\xfe\xed\xfa\xcf") == MachO64, "64-bit Mach")
+    check(object.sniff(b"!<arch>\n") == Ar && object.sniff(b"!<thin>\n") == Ar, "archives")
+    Ok(())
+}
+
+@test
+fn ranges() -> Result[(), ()] {
+    check(object.extent(b"xy", 1, 1, 1) == Ok(2), "exact end")
+    check(object.extent(b"xy", 1, 2, 1) == Error(Truncated), "past end")
+    check(object.extent(b"xy", 3, 0, 1) == Error(InvalidOffset), "bad start")
+    check(object.extent(b"", 0xffffffffffffffff, 1, 1) == Error(Overflow), "sum")
+    check(object.extent(b"", 0, 0x8000000000000000, 2) == Error(Overflow), "product")
+    Ok(())
+}
+
+fn blank(n: u64) -> Bytes {
+    let mut b: Bytes = list.new()
+    list.fill(mut b, n, 0)
+    take b
+}
+
+fn put(mut b: Bytes, p: u64, n: u64, value: u64, le: bool) {
+    for i in 0u64 .. n {
+        let j = if le {
+            i
+        } else {
+            n - 1 - i
+        }
+        b[p + j] = int.truncate(value >> (8 * i))
+    }
+}
+
+fn rejected[T](take r: Result[T, object.Error], expected: object.Error) {
+    match r {
+        Ok(_) => fail("unexpected success"),
+        Error(err) => check(err == expected, "wrong error"),
+    }
+}
