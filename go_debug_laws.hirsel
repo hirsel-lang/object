@@ -95,7 +95,7 @@ type GoMacho {
 }
 
 fn go_path(dir: String, file: String) -> String {
-    "suite/go-debug/\(dir)/\(file)"
+    "go-debug/\(dir)/\(file)"
 }
 
 fn go_elf_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
@@ -322,10 +322,10 @@ fn go_elf_edges(d: Dir) -> Result[(), String] waits {
 /// section past the table that is not refused; a wrong DT_VERNEEDNUM; or a truncated header
 /// that opens.
 @test
-pub fn go_debug_elf_files(d: Dir) -> Result[(), String] waits {
+pub fn go_debug_elf_files(suite: Dir) -> Result[(), String] waits {
     let rows = go_elf_files()
     for r in rows {
-        let b = go_elf_bytes(d, r.file)?
+        let b = go_elf_bytes(suite, r.file)?
         go_elf_header(b, r.header, r.file)?
         go_elf_sections(b, r.sections, r.file)?
         go_elf_progs(b, r.progs, r.file)?
@@ -340,14 +340,14 @@ pub fn go_debug_elf_files(d: Dir) -> Result[(), String] waits {
         go_check_syms(b, 2, clone(r.symbols), "\(r.file) symbols")?
     }
     for (file, want) in go_elf_symbols() {
-        let b = go_elf_bytes(d, file)?
+        let b = go_elf_bytes(suite, file)?
         go_check_syms(b, 2, Some(clone(want)), "\(file) golden symbols")?
     }
     for (file, want) in go_elf_dynamic_symbols() {
-        let b = go_elf_bytes(d, file)?
+        let b = go_elf_bytes(suite, file)?
         go_check_syms(b, 11, Some(clone(want)), "\(file) dynamic symbols")?
     }
-    go_elf_edges(d)
+    go_elf_edges(suite)
 }
 
 // True when the image was decoded. object reads 64-bit images only and refuses a 32-bit
@@ -497,11 +497,11 @@ fn go_mach_imported(
 /// disagrees with Go's debug/macho on gcc and clang executables and objects for 386 and amd64,
 /// a fat file whose slices must carry the same headers, and a bad LC_DYSYMTAB that must refuse.
 @test
-pub fn go_debug_macho_files(d: Dir) -> Result[(), String] waits {
+pub fn go_debug_macho_files(suite: Dir) -> Result[(), String] waits {
     let limits = object.default_limits()
     let rows = go_macho_files()
     for r in rows {
-        let b = go_macho_bytes(d, r.file)?
+        let b = go_macho_bytes(suite, r.file)?
         if !go_mach_header(b, r.header, r.file)? {
             continue
         }
@@ -516,7 +516,7 @@ pub fn go_debug_macho_files(d: Dir) -> Result[(), String] waits {
             go_mach_imported(b, image, imported, r.file)?
         }
     }
-    let fat = go_macho_bytes(d, "fat-gcc-386-amd64-darwin-exec.base64")?
+    let fat = go_macho_bytes(suite, "fat-gcc-386-amd64-darwin-exec.base64")?
     let arches = go_ok(macho.parse_fat(fat, limits), "fat")?
     go_same(list.len(arches), 2, "fat architectures")?
     for i in 0u64 .. 2 {
@@ -527,19 +527,19 @@ pub fn go_debug_macho_files(d: Dir) -> Result[(), String] waits {
         let slice = go_ok(macho.arch_data(fat, a), "fat arch \(i)")?
         let _ = go_mach_header(slice, want, "fat arch \(i)")?
     }
-    let thin = go_macho_bytes(d, "gcc-386-darwin-exec.base64")?
+    let thin = go_macho_bytes(suite, "gcc-386-darwin-exec.base64")?
     if !result.is_err(macho.parse_fat(thin, limits)) {
         return Error("a thin Mach-O opened as fat")
     }
     let mut source: Bytes = list.new()
-    if result.is_err(std.file.read(d, mut source, "suite/go-debug/macho/hello.c")) {
+    if result.is_err(std.file.read(suite, mut source, "go-debug/macho/hello.c")) {
         return Error("cannot read hello.c")
     }
     if !result.is_err(macho.parse_header(source, limits))
         || !result.is_err(macho.parse_fat(source, limits)) {
         return Error("C source opened as Mach-O")
     }
-    let bad = go_macho_bytes(d, "gcc-amd64-darwin-exec-with-bad-dysym.base64")?
+    let bad = go_macho_bytes(suite, "gcc-amd64-darwin-exec-with-bad-dysym.base64")?
     if !result.is_err(macho.inspect(bad, limits)) {
         return Error("a bad LC_DYSYMTAB opened")
     }

@@ -109,7 +109,7 @@ not certify that a loader will accept an image.
 
 ```sh
 hirsel check .
-hirsel test . --rerun --test-timeout 180 --grant Fs
+hirsel test . --all --rerun --test-timeout 180 --grant Fs --fixture suite=suite
 hirsel pack . -o /tmp/object-1.0.0.hpkg
 ```
 
