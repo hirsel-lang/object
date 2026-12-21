@@ -109,7 +109,7 @@ not certify that a loader will accept an image.
 
 ```sh
 hirsel check .
-hirsel test . --rerun --test-timeout 180
+hirsel test . --rerun --test-timeout 180 --grant Fs
 hirsel pack . -o /tmp/object-1.0.0.hpkg
 ```
 
@@ -127,5 +127,34 @@ printf 'even' > quite-a-long-name.o
 ar rcD example.a first.o quite-a-long-name.o
 ar rcDT thin.a first.o quite-a-long-name.o
 ```
+
+`go_debug_elf_files` and `go_debug_macho_files` read Go's debug/elf and
+debug/macho testdata at 203c30e5, vendored unchanged in `suite/go-debug`,
+against Go's own tables in `go_debug_tables.hirsel`. They cover all 7 ELF
+`fileTests` rows, both symbol goldens, `TestDynValue`, `TestIssue10996`,
+`TestOpenEmptyFile`, `TestNewFileShortReader`, all 8 Mach-O `fileTests` rows,
+`TestOpenFat`, `TestOpenFatFailure`, `TestOpenBadDysymCmd` and
+`TestOpenFailure`. Two kinds of row are checked as refusals: the three 32-bit
+Mach-O rows must refuse with `UnsupportedClass`, and `libtiffxx.so_`'s
+dynamic symbols name section 15 of 14, so they must refuse with
+`InvalidIndex`. The following are skipped:
+
+* Go's `Size` of an `SHF_COMPRESSED` section is the inflated size. This
+  reader does not inflate, so `size` is compared with Go's `FileSize`.
+* Symbol `Version` and `Library` come from `.gnu.version`, which is not
+  decoded.
+* The 20 ELF `relocationTests` (`TestDWARFRelocations`), `TestCompressedDWARF`,
+  `TestCompressedSection`, `TestIssue59208` and `TestOpenSplitDWARF` test
+  DWARF and decompression. Relocation application is outside this library.
+* `TestNoSectionOverlaps` needs the Go toolchain's own binary.
+  `TestLargeNumberOfSections` and `TestLargeNumberOfSegments` run gcc and ld
+  at test time. The extended-count rule is covered synthetically in
+  `elf_laws.hirsel`.
+* `TestNobitsSection` expects a reader over zero fill. `section_data` returns
+  no bytes for `SHT_NOBITS`.
+* `TestNames`, `TestRelocTypeString` and `TestTypeString` test Go's
+  stringers.
+* The Mach-O relocation tables of two objects. Mach-O relocations are not
+  decoded.
 
 See [NOTICES.md](NOTICES.md) for reference revisions and licenses.

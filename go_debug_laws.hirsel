@@ -1,0 +1,547 @@
+// Go's debug/elf and debug/macho suites at golang/go 203c30e5, read natively. The binaries in
+// suite/go-debug are Go's testdata, unchanged; the expected values in go_debug_tables.hirsel are
+// Go's own tables. Every Go test is run here or skipped with its reason in README.md.
+
+type GoElfHeader {
+    is_64: bool,
+    little: bool,
+    osabi: u64,
+    abi_version: u64,
+    file_type: u64,
+    machine: u64,
+    entry: u64,
+}
+
+// Go's SectionHeader: Name, Type, Flags, Addr, Offset, Size, Link, Info, Addralign, Entsize,
+// FileSize. Size is the decompressed size of an SHF_COMPRESSED section; FileSize is sh_size.
+type GoSection {
+    name: String,
+    kind: u64,
+    flags: u64,
+    addr: u64,
+    offset: u64,
+    size: u64,
+    link: u64,
+    info: u64,
+    addralign: u64,
+    entsize: u64,
+    filesize: u64,
+}
+
+type GoProg {
+    kind: u64,
+    flags: u64,
+    offset: u64,
+    vaddr: u64,
+    paddr: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+}
+
+// Go's Symbol without its version fields, which come from .gnu.version.
+type GoSym {
+    name: String,
+    info: u64,
+    other: u64,
+    section: u64,
+    value: u64,
+    size: u64,
+}
+
+type GoElf {
+    file: String,
+    header: GoElfHeader,
+    sections: List[GoSection],
+    progs: List[GoProg],
+    needed: Option[List[String]],
+    symbols: Option[List[GoSym]],
+}
+
+type GoMachHeader {
+    magic: u64,
+    cpu: u64,
+    subcpu: u64,
+    file_type: u64,
+    ncmd: u64,
+    cmdsz: u64,
+    flags: u64,
+}
+
+type GoLoad =
+    GoSkip
+    | GoSegment(u64, u64, String, u64, u64, u64, u64, u64, u64, u64, u64)
+    | GoDylib(String, u64, u64, u64)
+    | GoRpath(String)
+
+type GoMachSection {
+    name: String,
+    seg: String,
+    addr: u64,
+    size: u64,
+    offset: u64,
+    align: u64,
+    reloff: u64,
+    nreloc: u64,
+    flags: u64,
+}
+
+type GoMacho {
+    file: String,
+    header: GoMachHeader,
+    loads: Option[List[GoLoad]],
+    sections: Option[List[GoMachSection]],
+    imported: Option[List[String]],
+}
+
+fn go_path(dir: String, file: String) -> String {
+    "suite/go-debug/\(dir)/\(file)"
+}
+
+fn go_elf_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
+    let mut raw: Bytes = list.new()
+    if result.is_err(std.file.read(d, mut raw, go_path("elf", file))) {
+        return Error("\(file): cannot read the vendored file")
+    }
+    if !string.ends_with(file, ".gz") {
+        return Ok(take raw)
+    }
+    let mut out: Bytes = list.new()
+    if result.is_err(std.flate.decode(mut out, Gzip, raw, 1 << 24)) {
+        return Error("\(file): gzip")
+    }
+    Ok(take out)
+}
+
+fn go_macho_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
+    let mut text: Bytes = list.new()
+    if result.is_err(std.file.read(d, mut text, go_path("macho", file))) {
+        return Error("\(file): cannot read the vendored file")
+    }
+    let mut trimmed: Bytes = list.new()
+    for c in text {
+        if c != 10 && c != 13 {
+            list.push(mut trimmed, c)
+        }
+    }
+    let mut out: Bytes = list.new()
+    if !std.base64.decode(mut out, trimmed) {
+        return Error("\(file): base64")
+    }
+    Ok(take out)
+}
+
+fn go_ok[T](take r: Result[T, object.Error], what: String) -> Result[T, String] {
+    match take r {
+        Ok(take v) => Ok(take v),
+        Error(e) => {
+            let v = match e {
+                Truncated => "Truncated",
+                BadMagic => "BadMagic",
+                UnsupportedClass => "UnsupportedClass",
+                InvalidOffset => "InvalidOffset",
+                Overflow => "Overflow",
+                LimitExceeded => "LimitExceeded",
+                BadStringTable => "BadStringTable",
+                CorruptHeader => "CorruptHeader",
+                InvalidIndex => "InvalidIndex",
+            }
+            Error("\(what): refused with \(v)")
+        },
+    }
+}
+
+fn go_same(have: u64, want: u64, what: String) -> Result[(), String] {
+    if have != want {
+        return Error("\(what): have \(have), want \(want)")
+    }
+    Ok(())
+}
+
+fn go_elf_header(b: Bytes, want: GoElfHeader, file: String) -> Result[(), String] {
+    let h = go_ok(elf.parse_header(b, object.default_limits()), "\(file) header")?
+    if h.is_64 != want.is_64 || (h.endian == Little) != want.little {
+        return Error("\(file): class or byte order")
+    }
+    go_same(int.widen(h.osabi), want.osabi, "\(file) osabi")?
+    go_same(int.widen(h.abi_version), want.abi_version, "\(file) abi version")?
+    go_same(h.file_type, want.file_type, "\(file) type")?
+    go_same(h.machine, want.machine, "\(file) machine")?
+    go_same(h.entry, want.entry, "\(file) entry")
+}
+
+fn go_elf_sections(b: Bytes, want: List[GoSection], file: String) -> Result[(), String] {
+    let limits = object.default_limits()
+    let have = go_ok(elf.parse_sections(b, limits), "\(file) sections")?
+    go_same(list.len(have), list.len(want), "\(file) section count")?
+    for i in 0u64 .. list.len(want) {
+        let s = have[i]
+        let w = want[i]
+        let what = "\(file) section \(i) \(w.name)"
+        let name = go_ok(elf.section_name(b, s, limits), what)?
+        if name != w.name {
+            return Error("\(what): named \(name)")
+        }
+        go_same(s.kind, w.kind, "\(what) type")?
+        go_same(s.flags, w.flags, "\(what) flags")?
+        go_same(s.addr, w.addr, "\(what) addr")?
+        go_same(s.offset, w.offset, "\(what) offset")?
+        go_same(s.size, w.filesize, "\(what) file size")?
+        go_same(s.link, w.link, "\(what) link")?
+        go_same(s.info, w.info, "\(what) info")?
+        go_same(s.addralign, w.addralign, "\(what) addralign")?
+        go_same(s.entsize, w.entsize, "\(what) entsize")?
+    }
+    Ok(())
+}
+
+fn go_elf_progs(b: Bytes, want: List[GoProg], file: String) -> Result[(), String] {
+    let have = go_ok(elf.parse_segments(b, object.default_limits()), "\(file) programs")?
+    go_same(list.len(have), list.len(want), "\(file) program count")?
+    for i in 0u64 .. list.len(want) {
+        let p = have[i]
+        let w = want[i]
+        let what = "\(file) program \(i)"
+        go_same(p.kind, w.kind, "\(what) type")?
+        go_same(p.flags, w.flags, "\(what) flags")?
+        go_same(p.offset, w.offset, "\(what) offset")?
+        go_same(p.vaddr, w.vaddr, "\(what) vaddr")?
+        go_same(p.paddr, w.paddr, "\(what) paddr")?
+        go_same(p.filesz, w.filesz, "\(what) filesz")?
+        go_same(p.memsz, w.memsz, "\(what) memsz")?
+        go_same(p.align, w.align, "\(what) align")?
+    }
+    Ok(())
+}
+
+// Go's Symbols and DynamicSymbols: the table of this type without its null entry, or no
+// symbols when the file has no such table.
+fn go_check_syms(
+    b: Bytes,
+    kind: u64,
+    want: Option[List[GoSym]],
+    what: String,
+) -> Result[(), String] {
+    let limits = object.default_limits()
+    let sections = go_ok(elf.parse_sections(b, limits), "\(what) sections")?
+    let mut table: Option[elf.SectionHeader] = None()
+    for s in sections {
+        if s.kind == kind {
+            table = Some(clone(s))
+            break
+        }
+    }
+    let Some(symtab) = table else {
+        return match want {
+            None => Ok(()),
+            Some(w) => {
+                if list.len(w) == 0 {
+                    Ok(())
+                } else {
+                    Error("\(what): no symbol table")
+                }
+            },
+        }
+    }
+    let Some(w) = want else {
+        return Error("\(what): Go finds no symbol table")
+    }
+    if symtab.link >= list.len(sections) {
+        return Error("\(what): string table index")
+    }
+    // st_shndx below SHN_LORESERVE indexes the section header table. Go keeps an index past
+    // the table; object refuses the whole table with InvalidIndex.
+    let mut past = false
+    for g in w {
+        if g.section != 0 && g.section < 0xff00 && g.section >= list.len(sections) {
+            past = true
+        }
+    }
+    if past {
+        return match elf.parse_symbols(b, symtab, sections[symtab.link], limits) {
+            Error(InvalidIndex) => Ok(()),
+            _ => Error("\(what): a section index past the table was not refused"),
+        }
+    }
+    let have = go_ok(elf.parse_symbols(b, symtab, sections[symtab.link], limits), what)?
+    go_same(list.len(have), list.len(w) + 1, "\(what) symbol count with the null entry")?
+    for i in 0u64 .. list.len(w) {
+        let s = have[i + 1]
+        let g = w[i]
+        let at = "\(what) symbol \(i + 1) \(g.name)"
+        if s.name != g.name {
+            return Error("\(at): named \(s.name)")
+        }
+        go_same(s.binding * 16 + s.kind, g.info, "\(at) info")?
+        go_same(int.widen(s.other), g.other, "\(at) other")?
+        go_same(s.section_index, g.section, "\(at) section")?
+        go_same(s.value, g.value, "\(at) value")?
+        go_same(s.size, g.size, "\(at) size")?
+    }
+    Ok(())
+}
+
+// Go's TestDynValue, TestIssue10996, TestOpenEmptyFile and TestNewFileShortReader.
+fn go_elf_edges(d: Dir) -> Result[(), String] waits {
+    let limits = object.default_limits()
+    let b = go_elf_bytes(d, "gcc-amd64-linux-exec")?
+    let Some(dynamic) = go_ok(elf.find_section(b, ".dynamic", limits), "dynamic")? else {
+        return Error("gcc-amd64-linux-exec has no .dynamic")
+    }
+    let mut verneednum: List[u64] = list.new()
+    for e in go_ok(elf.parse_dynamic(b, dynamic, limits), "dynamic")? {
+        if e.tag == 0x6fffffff {
+            list.push(mut verneednum, e.value)
+        }
+    }
+    let one: List[u64] = [1]
+    if verneednum != one {
+        return Error("DT_VERNEEDNUM differs from [1]")
+    }
+    let issue_10996: Bytes =
+        b"\x7fELF\x02\x01\x010000000000000\x010000000000000000000\x00\x00\x00\x00\x00\x00\x00\x0000000000\x00\x00\x00\x000000"
+    let mut fifteen: Bytes = list.new()
+    for _ in 0u64 .. 15 {
+        list.push(mut fifteen, 0)
+    }
+    let short: List[Bytes] = [b"", b"\x7f", b"\x7fELF", fifteen, issue_10996]
+    for s in short {
+        let opened = !result.is_err(elf.parse_header(s, limits))
+            && !result.is_err(elf.parse_sections(s, limits))
+            && !result.is_err(elf.parse_segments(s, limits))
+        if opened {
+            return Error("a short or invalid ELF of \(list.len(s)) bytes opened")
+        }
+    }
+    Ok(())
+}
+
+/// Catches a header, section, program header, DT_NEEDED or symbol table that disagrees with
+/// Go's debug/elf on real gcc, clang and core files for 386, amd64, riscv64 and big-endian
+/// sparc64, including zlib-compressed debug sections and a gzip core dump; a symbol naming a
+/// section past the table that is not refused; a wrong DT_VERNEEDNUM; or a truncated header
+/// that opens.
+@test
+pub fn go_debug_elf_files(d: Dir) -> Result[(), String] waits {
+    let rows = go_elf_files()
+    for r in rows {
+        let b = go_elf_bytes(d, r.file)?
+        go_elf_header(b, r.header, r.file)?
+        go_elf_sections(b, r.sections, r.file)?
+        go_elf_progs(b, r.progs, r.file)?
+        let needed = go_ok(elf.needed_libraries(b, object.default_limits()), "\(r.file) needed")?
+        let want: List[String] = match r.needed {
+            Some(n) => clone(n),
+            None => list.new(),
+        }
+        if needed != want {
+            return Error("\(r.file): DT_NEEDED differs")
+        }
+        go_check_syms(b, 2, clone(r.symbols), "\(r.file) symbols")?
+    }
+    for (file, want) in go_elf_symbols() {
+        let b = go_elf_bytes(d, file)?
+        go_check_syms(b, 2, Some(clone(want)), "\(file) golden symbols")?
+    }
+    for (file, want) in go_elf_dynamic_symbols() {
+        let b = go_elf_bytes(d, file)?
+        go_check_syms(b, 11, Some(clone(want)), "\(file) dynamic symbols")?
+    }
+    go_elf_edges(d)
+}
+
+// True when the image was decoded. object reads 64-bit images only and refuses a 32-bit
+// image with UnsupportedClass, so Go's 386 rows are checked as that refusal.
+fn go_mach_header(b: Bytes, want: GoMachHeader, what: String) -> Result[bool, String] {
+    let limits = object.default_limits()
+    if want.magic == 0xfeedface {
+        if object.sniff(b) != MachO32 {
+            return Error("\(what): not sniffed as 32-bit Mach-O")
+        }
+        return match macho.parse_header(b, limits) {
+            Error(UnsupportedClass) => Ok(false),
+            _ => Error("\(what): a 32-bit image was not refused with UnsupportedClass"),
+        }
+    }
+    if want.magic != 0xfeedfacf || object.sniff(b) != MachO64 {
+        return Error("\(what): magic")
+    }
+    let h = go_ok(macho.parse_header(b, limits), what)?
+    go_same(h.cpu_type, want.cpu, "\(what) cpu")?
+    go_same(h.cpu_subtype, want.subcpu, "\(what) subcpu")?
+    go_same(h.file_type, want.file_type, "\(what) type")?
+    go_same(h.ncmds, want.ncmd, "\(what) ncmd")?
+    go_same(h.sizeofcmds, want.cmdsz, "\(what) cmdsz")?
+    go_same(h.flags, want.flags, "\(what) flags")?
+    Ok(true)
+}
+
+fn go_mach_loads(image: macho.Image, want: List[GoLoad], file: String) -> Result[(), String] {
+    go_same(list.len(image.commands), list.len(want), "\(file) load count")?
+    let mut seg = 0u64
+    let mut dylib = 0u64
+    let mut rpath = 0u64
+    for i in 0u64 .. list.len(want) {
+        let c = image.commands[i]
+        let what = "\(file) command \(i)"
+        match want[i] {
+            GoSkip => {},
+            GoSegment(cmd, len, name, addr, memsz, offset, filesz, maxprot, prot, nsect, flag) => {
+                go_same(c.cmd, cmd, "\(what) cmd")?
+                go_same(c.cmdsize, len, "\(what) len")?
+                if seg >= list.len(image.segments) {
+                    return Error("\(what): missing segment")
+                }
+                let s = image.segments[seg]
+                seg += 1
+                if s.name != name {
+                    return Error("\(what): segment \(s.name), want \(name)")
+                }
+                go_same(s.vmaddr, addr, "\(what) addr")?
+                go_same(s.vmsize, memsz, "\(what) memsz")?
+                go_same(s.fileoff, offset, "\(what) offset")?
+                go_same(s.filesize, filesz, "\(what) filesz")?
+                go_same(s.maxprot, maxprot, "\(what) maxprot")?
+                go_same(s.initprot, prot, "\(what) prot")?
+                go_same(list.len(s.sections), nsect, "\(what) nsect")?
+                go_same(s.flags, flag, "\(what) flag")?
+            },
+            GoDylib(name, time, current, compat) => {
+                if dylib >= list.len(image.dylibs) {
+                    return Error("\(what): missing dylib")
+                }
+                let l = image.dylibs[dylib]
+                dylib += 1
+                if l.name != name {
+                    return Error("\(what): dylib \(l.name), want \(name)")
+                }
+                go_same(l.timestamp, time, "\(what) time")?
+                go_same(l.current_version, current, "\(what) current version")?
+                go_same(l.compatibility_version, compat, "\(what) compat version")?
+            },
+            GoRpath(path) => {
+                if rpath >= list.len(image.paths) || image.paths[rpath] != path {
+                    return Error("\(what): rpath \(path)")
+                }
+                rpath += 1
+            },
+        }
+    }
+    Ok(())
+}
+
+fn go_mach_sections(
+    image: macho.Image,
+    want: List[GoMachSection],
+    file: String,
+) -> Result[(), String] {
+    let mut have: List[macho.Section64] = list.new()
+    for s in image.segments {
+        for x in s.sections {
+            list.push(mut have, clone(x))
+        }
+    }
+    go_same(list.len(have), list.len(want), "\(file) section count")?
+    for i in 0u64 .. list.len(want) {
+        let s = have[i]
+        let w = want[i]
+        let what = "\(file) section \(i) \(w.name)"
+        if s.sectname != w.name || s.segname != w.seg {
+            return Error("\(what): named \(s.segname),\(s.sectname)")
+        }
+        go_same(s.addr, w.addr, "\(what) addr")?
+        go_same(s.size, w.size, "\(what) size")?
+        go_same(s.offset, w.offset, "\(what) offset")?
+        go_same(s.align, w.align, "\(what) align")?
+        go_same(s.reloff, w.reloff, "\(what) reloff")?
+        go_same(s.nreloc, w.nreloc, "\(what) nreloc")?
+        go_same(s.flags, w.flags, "\(what) flags")?
+    }
+    Ok(())
+}
+
+// Go's ImportedSymbols: the names in the dynamic symbol table's undefined range, or without
+// LC_DYSYMTAB every undefined external symbol (n_type & N_TYPE == N_UNDF with N_EXT, nlist.h).
+fn go_mach_imported(
+    b: Bytes,
+    image: macho.Image,
+    want: List[String],
+    file: String,
+) -> Result[(), String] {
+    let symbols = go_ok(macho.parse_symbols(b, object.default_limits()), "\(file) symbols")?
+    let mut have: List[String] = list.new()
+    match image.dysymtab {
+        Some(dy) => {
+            if dy.iundefsym + dy.nundefsym > list.len(symbols) {
+                return Error("\(file): undefined range past the symbol table")
+            }
+            for i in dy.iundefsym .. dy.iundefsym + dy.nundefsym {
+                list.push(mut have, clone(symbols[i].name))
+            }
+        },
+        None => {
+            for s in symbols {
+                if s.kind & 0x0e == 0 && s.kind & 0x01 != 0 {
+                    list.push(mut have, clone(s.name))
+                }
+            }
+        },
+    }
+    if have != want {
+        return Error("\(file): imported symbols differ")
+    }
+    Ok(())
+}
+
+/// Catches a header, load command, segment, dylib, rpath, section or imported-symbol range that
+/// disagrees with Go's debug/macho on gcc and clang executables and objects for 386 and amd64,
+/// a fat file whose slices must carry the same headers, and a bad LC_DYSYMTAB that must refuse.
+@test
+pub fn go_debug_macho_files(d: Dir) -> Result[(), String] waits {
+    let limits = object.default_limits()
+    let rows = go_macho_files()
+    for r in rows {
+        let b = go_macho_bytes(d, r.file)?
+        if !go_mach_header(b, r.header, r.file)? {
+            continue
+        }
+        let image = go_ok(macho.inspect(b, limits), r.file)?
+        if let Some(loads) = r.loads {
+            go_mach_loads(image, loads, r.file)?
+        }
+        if let Some(sections) = r.sections {
+            go_mach_sections(image, sections, r.file)?
+        }
+        if let Some(imported) = r.imported {
+            go_mach_imported(b, image, imported, r.file)?
+        }
+    }
+    let fat = go_macho_bytes(d, "fat-gcc-386-amd64-darwin-exec.base64")?
+    let arches = go_ok(macho.parse_fat(fat, limits), "fat")?
+    go_same(list.len(arches), 2, "fat architectures")?
+    for i in 0u64 .. 2 {
+        let a = arches[i]
+        let want = rows[i].header
+        go_same(a.cpu_type, want.cpu, "fat arch \(i) cpu")?
+        go_same(a.cpu_subtype, want.subcpu, "fat arch \(i) subcpu")?
+        let slice = go_ok(macho.arch_data(fat, a), "fat arch \(i)")?
+        let _ = go_mach_header(slice, want, "fat arch \(i)")?
+    }
+    let thin = go_macho_bytes(d, "gcc-386-darwin-exec.base64")?
+    if !result.is_err(macho.parse_fat(thin, limits)) {
+        return Error("a thin Mach-O opened as fat")
+    }
+    let mut source: Bytes = list.new()
+    if result.is_err(std.file.read(d, mut source, "suite/go-debug/macho/hello.c")) {
+        return Error("cannot read hello.c")
+    }
+    if !result.is_err(macho.parse_header(source, limits))
+        || !result.is_err(macho.parse_fat(source, limits)) {
+        return Error("C source opened as Mach-O")
+    }
+    let bad = go_macho_bytes(d, "gcc-amd64-darwin-exec-with-bad-dysym.base64")?
+    if !result.is_err(macho.inspect(bad, limits)) {
+        return Error("a bad LC_DYSYMTAB opened")
+    }
+    Ok(())
+}

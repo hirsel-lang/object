@@ -10,7 +10,9 @@ and archived fixtures use the original inputs in the README.
 * Go [debug/elf](https://github.com/golang/go/tree/203c30e5a71d9c7be4c271af79364a1120c6c541/src/debug/elf)
   and [debug/macho](https://github.com/golang/go/tree/203c30e5a71d9c7be4c271af79364a1120c6c541/src/debug/macho)
   informed cases for large counts, short readers, NOBITS, duplicate fat
-  architectures and invalid dynamic symbol ranges.
+  architectures and invalid dynamic symbol ranges. `suite/go-debug` holds
+  their testdata unchanged, under Go's BSD license (`suite/go-debug/LICENSE`),
+  and `go_debug_tables.hirsel` transcribes their expected tables.
 * [mdsteele/rust-ar](https://github.com/mdsteele/rust-ar/tree/755fc742a292a84fc267b79ae349877dd23a40e7/src)
   informed BSD name padding, GNU long names, invalid numeric fields and
   index tests. This reader requires the final odd member's pad byte.
