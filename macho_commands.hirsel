@@ -192,6 +192,15 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
     if p != end {
         return Error(CorruptHeader)
     }
+    let mut spans: List[(u64, u64)] = list.new()
+    for part in image.segments {
+        for s in part.sections {
+            if !virtual_only(s.flags) && s.size != 0 && s.offset != 0 {
+                list.push(mut spans, (s.offset, s.size))
+            }
+        }
+    }
+    object.disjoint(take spans)?
     Ok(take image)
 }
 

@@ -102,7 +102,8 @@ Each call uses the supplied `object.Limits`. Defaults allow 131072 sections,
 data. Symbol limits also apply to relocations, dynamic entries and notes.
 String limits bound string tables and cumulative decoded names within each
 walk. Lower them for smaller workloads. Input and returned binary payloads
-must fit the caller's memory budget. Parsing inspects structure and does
+must fit the caller's memory budget. Sections that share file
+bytes are refused with `InvalidOffset`. Parsing inspects structure and does
 not certify that a loader will accept an image.
 
 ## Verification
@@ -156,5 +157,31 @@ dynamic symbols name section 15 of 14, so they must refuse with
   stringers.
 * The Mach-O relocation tables of two objects. Mach-O relocations are not
   decoded.
+
+`llvm_readobj_files` compares sections, symbols, relocations and segments
+with the text LLVM 21.1.8's `llvm-readobj` printed for each file in
+`suite/fixtures/llvm`: relocatable objects for 18 ELF targets, a linked ELF library,
+Mach-O objects for arm64 and x86-64, a linked dylib and its dSYM. The two
+gzip files hold the dylib and the dSYM.
+
+```sh
+clang -Os -ffreestanding -fno-ident -fno-addrsig -fno-asynchronous-unwind-tables \
+  -c sample.c --target=TARGET-unknown-linux-gnu
+ld.lld -shared --build-id=sha1 -soname libsample.so.1 -rpath /opt/lib \
+  -z separate-code sample.pic.o -o libsample.so
+clang -Os -ffreestanding -c sample.c --target=arm64-apple-macos13
+ld64.lld -arch arm64 -platform_version macos 13.0 14.2 -dylib \
+  -install_name @rpath/libapp.dylib -current_version 3.2.1 \
+  -compatibility_version 2.0 -rpath @loader_path/lib -rpath /opt/lib app.m.o \
+  libplain.dylib -weak_library libweak.dylib -reexport_library libreexport.dylib
+dsymutil --flat libapp.dylib -o libapp.dSYM
+llvm-readobj --sections --symbols --relocations --expand-relocs --program-headers
+llvm-readobj --sections --symbols --macho-segment --needed-libs
+```
+
+`damaged_files` cuts five of these objects at every byte and writes boundary
+values over every aligned word in the first 4 KiB of six. `steps_follow_size`
+bounds the steps each parser takes as its tables grow. No sample covers
+compressed sections, a dylib loaded lazily or upward, or a 32-bit Mach-O file.
 
 See [NOTICES.md](NOTICES.md) for reference revisions and licenses.

@@ -1,0 +1,297 @@
+
+File: libapp.dSYM
+Format: Mach-O arm64
+Arch: aarch64
+AddressSize: 64bit
+Sections [
+  Section {
+    Index: 0
+    Name: __text (5F 5F 74 65 78 74 00 00 00 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x470
+    Size: 0x4C
+    Offset: 0
+    Alignment: 2
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x800004)
+      PureInstructions (0x800000)
+      SomeInstructions (0x4)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 1
+    Name: __stubs (5F 5F 73 74 75 62 73 00 00 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x4BC
+    Size: 0x18
+    Offset: 0
+    Alignment: 2
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: SymbolStubs (0x8)
+    Attributes [ (0x800004)
+      PureInstructions (0x800000)
+      SomeInstructions (0x4)
+    ]
+    Reserved1: 0x2
+    Reserved2: 0xC
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 2
+    Name: __got (5F 5F 67 6F 74 00 00 00 00 00 00 00 00 00 00 00)
+    Segment: __DATA_CONST (5F 5F 44 41 54 41 5F 43 4F 4E 53 54 00 00 00 00)
+    Address: 0x4000
+    Size: 0x10
+    Offset: 0
+    Alignment: 3
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: NonLazySymbolPointers (0x6)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 3
+    Name: __data (5F 5F 64 61 74 61 00 00 00 00 00 00 00 00 00 00)
+    Segment: __DATA (5F 5F 44 41 54 41 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x8000
+    Size: 0xC
+    Offset: 0
+    Alignment: 2
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 4
+    Name: __common (5F 5F 63 6F 6D 6D 6F 6E 00 00 00 00 00 00 00 00)
+    Segment: __DATA (5F 5F 44 41 54 41 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x800C
+    Size: 0x24
+    Offset: 0
+    Alignment: 2
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: ZeroFill (0x1)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 5
+    Name: __debug_abbrev (5F 5F 64 65 62 75 67 5F 61 62 62 72 65 76 00 00)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD000
+    Size: 0x1
+    Offset: 8192
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 6
+    Name: __debug_str (5F 5F 64 65 62 75 67 5F 73 74 72 00 00 00 00 00)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD001
+    Size: 0x1
+    Offset: 8193
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 7
+    Name: __apple_namespac (5F 5F 61 70 70 6C 65 5F 6E 61 6D 65 73 70 61 63)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD002
+    Size: 0x24
+    Offset: 8194
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 8
+    Name: __apple_names (5F 5F 61 70 70 6C 65 5F 6E 61 6D 65 73 00 00 00)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD026
+    Size: 0x24
+    Offset: 8230
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 9
+    Name: __apple_types (5F 5F 61 70 70 6C 65 5F 74 79 70 65 73 00 00 00)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD04A
+    Size: 0x30
+    Offset: 8266
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 10
+    Name: __apple_objc (5F 5F 61 70 70 6C 65 5F 6F 62 6A 63 00 00 00 00)
+    Segment: __DWARF (5F 5F 44 57 41 52 46 00 00 00 00 00 00 00 00 00)
+    Address: 0xD07A
+    Size: 0x24
+    Offset: 8314
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+]
+NeededLibraries [
+]
+Symbols [
+  Symbol {
+    Name: _api (2)
+    Extern
+    Type: Section (0xE)
+    Section: __text (0x1)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x470
+  }
+  Symbol {
+    Name: _data (7)
+    Extern
+    Type: Section (0xE)
+    Section: __data (0x4)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x8000
+  }
+  Symbol {
+    Name: _zero (13)
+    Extern
+    Type: Section (0xE)
+    Section: __common (0x5)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x800C
+  }
+]
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: __TEXT
+  Size: 232
+  vmaddr: 0x0
+  vmsize: 0x4000
+  fileoff: 0
+  filesize: 0
+  maxprot: r-x
+  initprot: r-x
+  nsects: 2
+  flags: 0x0
+}
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: __DATA_CONST
+  Size: 152
+  vmaddr: 0x4000
+  vmsize: 0x4000
+  fileoff: 0
+  filesize: 0
+  maxprot: rw-
+  initprot: rw-
+  nsects: 1
+  flags: 0x10
+}
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: __DATA
+  Size: 232
+  vmaddr: 0x8000
+  vmsize: 0x4000
+  fileoff: 0
+  filesize: 0
+  maxprot: rw-
+  initprot: rw-
+  nsects: 2
+  flags: 0x0
+}
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: __LINKEDIT
+  Size: 72
+  vmaddr: 0xC000
+  vmsize: 0x1000
+  fileoff: 4096
+  filesize: 67
+  maxprot: r--
+  initprot: r--
+  nsects: 0
+  flags: 0x0
+}
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: __DWARF
+  Size: 552
+  vmaddr: 0xD000
+  vmsize: 0x1000
+  fileoff: 8192
+  filesize: 158
+  maxprot: rwx
+  initprot: rw-
+  nsects: 6
+  flags: 0x0
+}

@@ -222,7 +222,19 @@ pub fn parse_sections(
         }
         list.push(mut out, s)
     }
+    disjoint(out)?
     Ok(take out)
+}
+
+// The gABI forbids two sections from sharing a file byte.
+fn disjoint(sections: List[SectionHeader]) -> Result[(), object.Error] {
+    let mut spans: List[(u64, u64)] = list.new()
+    for s in sections {
+        if s.kind != SHT_NOBITS && s.kind != SHT_NULL && s.size != 0 {
+            list.push(mut spans, (s.offset, s.size))
+        }
+    }
+    object.disjoint(take spans)
 }
 
 pub fn parse_segments(

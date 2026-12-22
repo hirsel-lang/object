@@ -141,10 +141,16 @@ pub fn parse_relocations(
         3 * w
     }
     let count = entries(b, s, stride, limits)?
+    let mips64_little = h.machine == EM_MIPS && h.is_64 && h.endian == Little
     let mut out: List[Relocation] = list.new()
     for i in 0u64 .. count {
         let p = s.offset + i * stride
-        let info = field(b, p + w, h.endian, h.is_64)
+        let info = if mips64_little {
+            // This ABI stores a little-endian symbol word, then four single type bytes.
+            (word(b, p + 8, Little) << 32) | word(b, p + 12, Big)
+        } else {
+            field(b, p + w, h.endian, h.is_64)
+        }
         let mut addend: Option[i64] = None()
         if s.kind == SHT_RELA {
             let raw = field(b, p + 2 * w, h.endian, h.is_64)

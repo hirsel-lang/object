@@ -1,0 +1,450 @@
+
+File: armv7.o
+Format: elf32-littlearm
+Arch: arm
+AddressSize: 32bit
+LoadName: <Not found>
+Sections [
+  Section {
+    Index: 0
+    Name:  (0)
+    Type: SHT_NULL (0x0)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x0
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 0
+    EntrySize: 0
+  }
+  Section {
+    Index: 1
+    Name: .strtab (133)
+    Type: SHT_STRTAB (0x3)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x2C8
+    Size: 177
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 2
+    Name: .text (26)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x6)
+      SHF_ALLOC (0x2)
+      SHF_EXECINSTR (0x4)
+    ]
+    Address: 0x0
+    Offset: 0x34
+    Size: 156
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 3
+    Name: .rel.text (22)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x258
+    Size: 72
+    Link: 12
+    Info: 2
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 4
+    Name: .ARM.exidx (11)
+    Type: SHT_ARM_EXIDX (0x70000001)
+    Flags [ (0x82)
+      SHF_ALLOC (0x2)
+      SHF_LINK_ORDER (0x80)
+    ]
+    Address: 0x0
+    Offset: 0xD0
+    Size: 24
+    Link: 2
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 5
+    Name: .rel.ARM.exidx (7)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x2A0
+    Size: 24
+    Link: 12
+    Info: 4
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 6
+    Name: .rodata.str1.1 (162)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x32)
+      SHF_ALLOC (0x2)
+      SHF_MERGE (0x10)
+      SHF_STRINGS (0x20)
+    ]
+    Address: 0x0
+    Offset: 0xE8
+    Size: 11
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 1
+  }
+  Section {
+    Index: 7
+    Name: .data (153)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0xF4
+    Size: 12
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 8
+    Name: .rel.data (149)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x2B8
+    Size: 16
+    Link: 12
+    Info: 7
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 9
+    Name: .bss (37)
+    Type: SHT_NOBITS (0x8)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x100
+    Size: 256
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 10
+    Name: .note.GNU-stack (90)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x100
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 11
+    Name: .ARM.attributes (42)
+    Type: SHT_ARM_ATTRIBUTES (0x70000003)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x100
+    Size: 56
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 12
+    Name: .symtab (141)
+    Type: SHT_SYMTAB (0x2)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x138
+    Size: 288
+    Link: 1
+    Info: 11
+    AddressAlignment: 4
+    EntrySize: 16
+  }
+]
+ProgramHeaders [
+]
+Relocations [
+  Section (3) .rel.text {
+    Relocation {
+      Offset: 0x10
+      Type: R_ARM_REL32 (3)
+      Symbol: counter (5)
+    }
+    Relocation {
+      Offset: 0x28
+      Type: R_ARM_GOT_PREL (96)
+      Symbol: outside (13)
+    }
+    Relocation {
+      Offset: 0x6C
+      Type: R_ARM_CALL (28)
+      Symbol: puts (15)
+    }
+    Relocation {
+      Offset: 0x84
+      Type: R_ARM_JUMP24 (29)
+      Symbol: weak_fn (11)
+    }
+    Relocation {
+      Offset: 0x88
+      Type: R_ARM_GOT_PREL (96)
+      Symbol: outside (13)
+    }
+    Relocation {
+      Offset: 0x8C
+      Type: R_ARM_REL32 (3)
+      Symbol: counter (5)
+    }
+    Relocation {
+      Offset: 0x90
+      Type: R_ARM_REL32 (3)
+      Symbol: counter (5)
+    }
+    Relocation {
+      Offset: 0x94
+      Type: R_ARM_REL32 (3)
+      Symbol: names (16)
+    }
+    Relocation {
+      Offset: 0x98
+      Type: R_ARM_REL32 (3)
+      Symbol: zeroed (17)
+    }
+  }
+  Section (5) .rel.ARM.exidx {
+    Relocation {
+      Offset: 0x0
+      Type: R_ARM_PREL31 (42)
+      Symbol: .text (2)
+    }
+    Relocation {
+      Offset: 0x8
+      Type: R_ARM_PREL31 (42)
+      Symbol: .text (2)
+    }
+    Relocation {
+      Offset: 0x10
+      Type: R_ARM_PREL31 (42)
+      Symbol: .text (2)
+    }
+  }
+  Section (8) .rel.data {
+    Relocation {
+      Offset: 0x0
+      Type: R_ARM_ABS32 (2)
+      Symbol: .rodata.str1.1 (10)
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_ARM_ABS32 (2)
+      Symbol: .rodata.str1.1 (10)
+    }
+  }
+]
+Symbols [
+  Symbol {
+    Name:  (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: sample.c (124)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: File (0x4)
+    Other: 0
+    Section: Absolute (0xFFF1)
+  }
+  Symbol {
+    Name: .text (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: $a (159)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: $d (121)
+    Value: 0x10
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: counter (64)
+    Value: 0x8
+    Size: 4
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x7)
+  }
+  Symbol {
+    Name: $a (159)
+    Value: 0x14
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: $d (121)
+    Value: 0x28
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: $a (159)
+    Value: 0x2C
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: $d (121)
+    Value: 0x88
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: .rodata.str1.1 (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .rodata.str1.1 (0x6)
+  }
+  Symbol {
+    Name: weak_fn (82)
+    Value: 0x0
+    Size: 20
+    Binding: Weak (0x2)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: hidden_fn (72)
+    Value: 0x14
+    Size: 24
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other [ (0x2)
+      STV_HIDDEN (0x2)
+    ]
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: outside (106)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: entry (1)
+    Value: 0x2C
+    Size: 112
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: puts (32)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: names (58)
+    Value: 0x0
+    Size: 8
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x7)
+  }
+  Symbol {
+    Name: zeroed (114)
+    Value: 0x0
+    Size: 256
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .bss (0x9)
+  }
+]

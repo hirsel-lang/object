@@ -1,0 +1,685 @@
+// LLVM 21.1.8's llvm-readobj text for the files in suite/fixtures/llvm, compared with
+// what object decodes from the same bytes. README.md has the commands.
+
+type Printed = List[(String, String)]
+
+const TOOL_ELF: Inline[
+    String,
+    19,
+] = [
+    "x86_64.o",
+    "i386.o",
+    "aarch64.o",
+    "armv7.o",
+    "armebv7.o",
+    "mips.o",
+    "mipsel.o",
+    "mips64.o",
+    "mips64el.o",
+    "powerpc.o",
+    "powerpc64.o",
+    "powerpc64le.o",
+    "riscv32.o",
+    "riscv64.o",
+    "sparcv9.o",
+    "s390x.o",
+    "loongarch64.o",
+    "m68k.o",
+    "libsample.so",
+]
+
+const TOOL_MACHO: Inline[
+    String,
+    4,
+] = ["arm64-macho.o", "x86_64-macho.o", "libapp.dylib", "libapp.dSYM"]
+
+fn tool_raw(d: Dir, file: String) -> Result[Bytes, String] waits {
+    let mut raw: Bytes = list.new()
+    if result.is_err(std.file.read(d, mut raw, "fixtures/llvm/\(file)")) {
+        return Error("\(file): cannot read the vendored file")
+    }
+    Ok(take raw)
+}
+
+fn tool_file(d: Dir, file: String) -> Result[Bytes, String] waits {
+    if !string.starts_with(file, "libapp.") {
+        return tool_raw(d, file)
+    }
+    let raw = tool_raw(d, "\(file).gz")?
+    let mut out: Bytes = list.new()
+    if result.is_err(std.flate.decode(mut out, Gzip, raw, 1 << 20)) {
+        return Error("\(file): gzip")
+    }
+    Ok(take out)
+}
+
+fn tool_text(d: Dir, file: String) -> Result[String, String] waits {
+    match string.from_utf8(tool_raw(d, "\(file).txt")?) {
+        Ok(take text) => Ok(take text),
+        Error(_) => Error("\(file).txt: not UTF-8"),
+    }
+}
+
+// The direct fields of every `kind {` block. A relocation also gets the
+// section its enclosing `Section (n) name {` group names.
+fn printed(text: String, kind: String) -> List[Printed] {
+    let open = "\(kind) {"
+    let mut out: List[Printed] = list.new()
+    let mut record: Printed = list.new()
+    let mut group = string.from("")
+    let mut depth = 0u64
+    let mut at = 0u64
+    while let Some((raw, next)) = std.string.next_line(text, at) {
+        at = next
+        let line = std.string.trim_ascii(raw)
+        if depth == 0 {
+            if string.starts_with(line, "Section (") {
+                group = string.from(line)
+            } else if line == open {
+                depth = 1
+                list.push(mut record, (string.from("Group"), clone(group)))
+            }
+            continue
+        }
+        if line == "}" || line == "]" {
+            depth -= 1
+            if depth == 0 {
+                list.push(mut out, replace(mut record, list.new()))
+            }
+            continue
+        }
+        if string.ends_with(line, "{") {
+            depth += 1
+            continue
+        }
+        if let Some((key, value)) = std.string.split_once(line, " [") {
+            if depth == 1 {
+                list.push(mut record, (string.from(key), string.from(value)))
+            }
+            depth += 1
+            continue
+        }
+        if depth == 1 {
+            if let Some((key, value)) = std.string.split_once(line, ": ") {
+                list.push(mut record, (string.from(key), string.from(value)))
+            }
+        }
+    }
+    take out
+}
+
+fn shown(record: Printed, key: String) -> String {
+    for (k, v) in record {
+        if k == key {
+            return clone(v)
+        }
+    }
+    ""
+}
+
+// `NAME (n)`, `(n)` or `n`, in decimal or 0x hexadecimal.
+fn number_of(value: String) -> Result[u64, String] {
+    let mut digits = string.from(value)
+    if let Some((_, tail)) = std.string.rsplit_once(value, "(") {
+        if let Some((inner, _)) = std.string.split_once(tail, ")") {
+            digits = string.from(inner)
+        }
+    }
+    let parsed = if let Some(hex) = std.string.strip_prefix(digits, "0x") {
+        std.int.parse_uint(hex, 16)
+    } else {
+        std.int.parse_uint(digits, 10)
+    }
+    match parsed {
+        Ok(n) => Ok(n),
+        Error(_) => Error("no number in \(value)"),
+    }
+}
+
+fn name_of(value: String) -> String {
+    match std.string.rsplit_once(value, " (") {
+        Some((name, _)) => string.from(name),
+        None => string.from(value),
+    }
+}
+
+fn agrees(have: u64, record: Printed, key: String, what: String) -> Result[(), String] {
+    go_same(have, number_of(shown(record, key))?, "\(what) \(key)")
+}
+
+fn named(have: String, record: Printed, what: String) -> Result[(), String] {
+    let want = name_of(shown(record, "Name"))
+    // llvm-readobj prints a section symbol under its section's name.
+    if have != want && !(have == "" && shown(record, "Type") == "Section (0x3)") {
+        return Error("\(what): named \(have), want \(want)")
+    }
+    Ok(())
+}
+
+fn tool_elf(b: Bytes, text: String, file: String) -> Result[(), String] {
+    let limits = object.default_limits()
+    let sections = go_ok(elf.parse_sections(b, limits), "\(file) sections")?
+    let want_sections = printed(text, "Section")
+    go_same(list.len(sections), list.len(want_sections), "\(file) section count")?
+    let mut symbols: List[elf.Symbol] = list.new()
+    for i in 0u64 .. list.len(sections) {
+        let s = sections[i]
+        let w = want_sections[i]
+        let what = "\(file) section \(i)"
+        named(go_ok(elf.section_name(b, s, limits), what)?, w, what)?
+        agrees(s.kind, w, "Type", what)?
+        agrees(s.flags, w, "Flags", what)?
+        agrees(s.addr, w, "Address", what)?
+        agrees(s.offset, w, "Offset", what)?
+        agrees(s.size, w, "Size", what)?
+        agrees(s.link, w, "Link", what)?
+        agrees(s.info, w, "Info", what)?
+        agrees(s.addralign, w, "AddressAlignment", what)?
+        agrees(s.entsize, w, "EntrySize", what)?
+        if s.kind == elf.SHT_SYMTAB {
+            symbols = go_ok(elf.parse_symbols(b, s, sections[s.link], limits), what)?
+        }
+    }
+    let want_symbols = printed(text, "Symbol")
+    go_same(list.len(symbols), list.len(want_symbols), "\(file) symbol count")?
+    for i in 0u64 .. list.len(symbols) {
+        let s = symbols[i]
+        let w = want_symbols[i]
+        let what = "\(file) symbol \(i)"
+        named(s.name, w, what)?
+        agrees(s.value, w, "Value", what)?
+        agrees(s.size, w, "Size", what)?
+        agrees(s.binding, w, "Binding", what)?
+        agrees(s.kind, w, "Type", what)?
+        agrees(int.widen(s.other), w, "Other", what)?
+        agrees(s.section_index, w, "Section", what)?
+    }
+    let want_relocations = printed(text, "Relocation")
+    let mut at = 0u64
+    for s in sections {
+        if s.kind != elf.SHT_REL && s.kind != elf.SHT_RELA {
+            continue
+        }
+        for r in go_ok(elf.parse_relocations(b, s, limits), "\(file) relocations")? {
+            let what = "\(file) relocation \(at)"
+            if at == list.len(want_relocations) {
+                return Error("\(what): llvm-readobj has none")
+            }
+            let w = want_relocations[at]
+            agrees(s.index, w, "Group", what)?
+            agrees(r.offset, w, "Offset", what)?
+            agrees(r.kind, w, "Type", what)?
+            agrees(r.symbol_index, w, "Symbol", what)?
+            let addend = shown(w, "Addend")
+            match r.addend {
+                None => {
+                    if addend != "" {
+                        return Error("\(what): lost the addend \(addend)")
+                    }
+                },
+                Some(n) => {
+                    let bits: u64 = int.truncate(n)
+                    go_same(bits, number_of(addend)?, "\(what) addend")?
+                },
+            }
+            at += 1
+        }
+    }
+    go_same(at, list.len(want_relocations), "\(file) relocation count")?
+    let segments = go_ok(elf.parse_segments(b, limits), "\(file) segments")?
+    let want_segments = printed(text, "ProgramHeader")
+    go_same(list.len(segments), list.len(want_segments), "\(file) segment count")?
+    for i in 0u64 .. list.len(segments) {
+        let s = segments[i]
+        let w = want_segments[i]
+        let what = "\(file) segment \(i)"
+        agrees(s.kind, w, "Type", what)?
+        agrees(s.offset, w, "Offset", what)?
+        agrees(s.vaddr, w, "VirtualAddress", what)?
+        agrees(s.paddr, w, "PhysicalAddress", what)?
+        agrees(s.filesz, w, "FileSize", what)?
+        agrees(s.memsz, w, "MemSize", what)?
+        agrees(s.flags, w, "Flags", what)?
+        agrees(s.align, w, "Alignment", what)?
+    }
+    Ok(())
+}
+
+fn tool_macho(b: Bytes, text: String, file: String) -> Result[(), String] {
+    let limits = object.default_limits()
+    let image = go_ok(macho.inspect(b, limits), file)?
+    let want_sections = printed(text, "Section")
+    let mut at = 0u64
+    for part in image.segments {
+        for s in part.sections {
+            let what = "\(file) section \(at)"
+            if at == list.len(want_sections) {
+                return Error("\(what): llvm-readobj has none")
+            }
+            let w = want_sections[at]
+            named(s.sectname, w, what)?
+            if s.segname != name_of(shown(w, "Segment")) {
+                return Error("\(what): in \(s.segname)")
+            }
+            agrees(s.addr, w, "Address", what)?
+            agrees(s.size, w, "Size", what)?
+            agrees(s.offset, w, "Offset", what)?
+            agrees(s.align, w, "Alignment", what)?
+            agrees(s.reloff, w, "RelocationOffset", what)?
+            agrees(s.nreloc, w, "RelocationCount", what)?
+            agrees(s.flags & 255, w, "Type", what)?
+            agrees(s.flags >> 8, w, "Attributes", what)?
+            at += 1
+        }
+    }
+    go_same(at, list.len(want_sections), "\(file) section count")?
+    let want_segments = printed(text, "Segment")
+    go_same(list.len(image.segments), list.len(want_segments), "\(file) segment count")?
+    for i in 0u64 .. list.len(want_segments) {
+        let s = image.segments[i]
+        let w = want_segments[i]
+        let what = "\(file) segment \(i)"
+        named(s.name, w, what)?
+        agrees(s.vmaddr, w, "vmaddr", what)?
+        agrees(s.vmsize, w, "vmsize", what)?
+        agrees(s.fileoff, w, "fileoff", what)?
+        agrees(s.filesize, w, "filesize", what)?
+        agrees(list.len(s.sections), w, "nsects", what)?
+        agrees(s.flags, w, "flags", what)?
+    }
+    let symbols = go_ok(macho.parse_symbols(b, limits), "\(file) symbols")?
+    let want_symbols = printed(text, "Symbol")
+    go_same(list.len(symbols), list.len(want_symbols), "\(file) symbol count")?
+    for i in 0u64 .. list.len(symbols) {
+        let s = symbols[i]
+        let w = want_symbols[i]
+        let what = "\(file) symbol \(i)"
+        named(s.name, w, what)?
+        agrees(s.value, w, "Value", what)?
+        agrees(int.widen(s.kind & 0x0e), w, "Type", what)?
+        agrees(int.widen(s.sect), w, "Section", what)?
+    }
+    Ok(())
+}
+
+/// Catches a section, segment, symbol or relocation that differs from
+/// llvm-readobj's on objects for 18 ELF targets in both classes and byte
+/// orders, a linked ELF library, Mach-O objects, a linked dylib and its dSYM:
+/// MIPS64 little-endian r_info read as one word, a dSYM refused because its
+/// code sections have a size and no file bytes, or a REL addend invented.
+@test
+pub fn llvm_readobj_files(suite: Dir) -> Result[(), String] waits {
+    let limits = object.default_limits()
+    for file in TOOL_ELF {
+        tool_elf(tool_file(suite, file)?, tool_text(suite, file)?, file)?
+    }
+    for file in TOOL_MACHO {
+        tool_macho(tool_file(suite, file)?, tool_text(suite, file)?, file)?
+    }
+    // `readelf -n` and `readelf -d` on the library.
+    let library = tool_file(suite, "libsample.so")?
+    let id: Bytes =
+        b"\x79\x26\x7c\xff\xfb\xd5\x17\xa3\xe3\x2d\x55\x8f\x23\xee\xee\x7a\x6b\xd1\x36\xde"
+    check(elf.build_id(library, limits) == Ok(Some(id)), "libsample.so build ID")
+    let Some(dynamic) = go_ok(elf.find_section(library, ".dynamic", limits), ".dynamic")? else {
+        return Error("libsample.so has no .dynamic")
+    }
+    let mut soname = string.from("")
+    let mut runpath = string.from("")
+    for e in go_ok(elf.parse_dynamic(library, dynamic, limits), "dynamic")? {
+        if let Some(name) = e.name {
+            if e.tag == elf.DT_SONAME {
+                soname = clone(name)
+            } else if e.tag == elf.DT_RUNPATH {
+                runpath = clone(name)
+            }
+        }
+    }
+    check(soname == "libsample.so.1" && runpath == "/opt/lib", "libsample.so names")
+    // `llvm-objdump --macho --private-headers` on the dylib.
+    let image = go_ok(macho.inspect(tool_file(suite, "libapp.dylib")?, limits), "libapp.dylib")?
+    let want: Inline[
+        (u64, String, u64, u64),
+        4,
+    ] = [
+        (macho.LC_ID_DYLIB, "@rpath/libapp.dylib", 0x30201, 0x20000),
+        (macho.LC_LOAD_DYLIB, "/opt/libplain.dylib", 0, 0),
+        (macho.LC_LOAD_WEAK_DYLIB, "/opt/libweak.dylib", 0, 0),
+        (macho.LC_REEXPORT_DYLIB, "/opt/libreexport.dylib", 0, 0),
+    ]
+    go_same(list.len(image.dylibs), 4, "dylib count")?
+    for i in 0u64 .. 4 {
+        let have = image.dylibs[i]
+        let (cmd, name, current, compatible) = want[i]
+        if have.cmd != cmd
+            || have.name != name
+            || have.current_version != current
+            || have.compatibility_version != compatible {
+            return Error("libapp.dylib names \(have.name) in place \(i)")
+        }
+    }
+    let paths: List[String] = ["@loader_path/lib", "/opt/lib"]
+    check(image.paths == paths, "libapp.dylib rpaths")
+    let build = image.builds[0]
+    check(build.platform == 1 && build.minos == 0xd0000 && build.sdk == 0xe0200, "build version")
+    Ok(())
+}
+
+// Reads everything the package can reach. Once a file's sections parse,
+// every one of them must hand over exactly its bytes.
+fn read_elf(b: Bytes) -> bool {
+    let limits = object.default_limits()
+    let _ = elf.parse_segments(b, limits)
+    let _ = elf.needed_libraries(b, limits)
+    let _ = elf.build_id(b, limits)
+    let _ = elf.find_section(b, "absent", limits)
+    let Ok(sections) = elf.parse_sections(b, limits) else {
+        return false
+    }
+    for s in sections {
+        let _ = elf.section_name(b, s, limits)
+        let Ok(body) = elf.section_data(b, s) else {
+            fail("a parsed ELF section has unreadable data")
+        }
+        if s.kind != elf.SHT_NOBITS && s.kind != elf.SHT_NULL && list.len(body) != s.size {
+            fail("a parsed ELF section has short data")
+        }
+        if s.link < list.len(sections) {
+            let _ = elf.parse_symbols(b, s, sections[s.link], limits)
+        }
+        let _ = elf.parse_relocations(b, s, limits)
+        let _ = elf.parse_dynamic(b, s, limits)
+        let _ = elf.parse_notes(b, s, limits)
+    }
+    true
+}
+
+fn read_macho(b: Bytes) -> bool {
+    let limits = object.default_limits()
+    let _ = macho.parse_symbols(b, limits)
+    let Ok(image) = macho.inspect(b, limits) else {
+        return false
+    }
+    for part in image.segments {
+        for s in part.sections {
+            if result.is_err(macho.section_data(b, s)) {
+                fail("a parsed Mach-O section has unreadable data")
+            }
+        }
+    }
+    true
+}
+
+fn read_any(b: Bytes) -> bool {
+    if object.sniff(b) == MachO64 {
+        read_macho(b)
+    } else {
+        read_elf(b)
+    }
+}
+
+fn read_archive(b: Bytes) {
+    let limits = object.default_limits()
+    let thin = list.len(b) >= 8 && list.slice(b, 0, 8) == b"!<thin>\n"
+    let _ = ar.parse(b, limits)
+    if let Ok(members) = ar.parse_all(b, limits) {
+        for m in members {
+            if result.is_err(ar.member_data(b, m)) && !thin {
+                fail("a listed archive member has unreadable data")
+            }
+        }
+    }
+}
+
+/// Catches a trap, a read past the end or a silently short table when a real
+/// object is cut at any byte, or when any aligned word of it, so any offset,
+/// size, count, index or alignment, holds a boundary value. The section table
+/// or string table ends each of these objects, so every cut must be refused.
+@test
+pub fn damaged_files(suite: Dir) -> Result[(), String] waits {
+    let whole: List[String] = ["aarch64.o", "mips.o", "mips64el.o", "i386.o", "arm64-macho.o"]
+    for file in whole {
+        let b = tool_file(suite, file)?
+        check(read_any(b), "\(file): the whole file must open")
+        for n in 0u64 .. list.len(b) {
+            if read_any(clone(list.slice(b, 0, n))) {
+                return Error("\(file): opened when cut to \(n) bytes")
+            }
+        }
+    }
+    let lies: List[
+        String,
+    ] = ["aarch64.o", "mips.o", "mips64el.o", "libsample.so", "arm64-macho.o", "libapp.dSYM"]
+    for file in lies {
+        let mut b = tool_file(suite, file)?
+        let n = list.len(b)
+        let words: Inline[u64, 7] = [0, 1, 0x7fffffff, 0x80000000, 0xffffffff, n, n - 1]
+        for word in 0u64 .. order.min(n, 4096) / 4 {
+            let p = 4 * word
+            let kept = clone(list.slice(b, p, p + 4))
+            for value in words {
+                for little in [true, false] {
+                    put(mut b, p, 4, value, little)
+                    let _ = read_any(b)
+                }
+            }
+            list.copy_from_slice(mut b, p, kept)
+        }
+    }
+    let archives: List[Bytes] = [gnu_archive(), gnu_thin()]
+    for original in archives {
+        let mut b = clone(original)
+        for p in 0u64 .. list.len(b) {
+            read_archive(clone(list.slice(b, 0, p)))
+            let kept = b[p]
+            for value in b"\0\n /09#\xff" {
+                b[p] = value
+                read_archive(b)
+            }
+            b[p] = kept
+        }
+    }
+    Ok(())
+}
+
+/// Catches two sections that share file bytes being accepted, which the gABI
+/// and LLVM's Mach-O reader refuse, and a check that also refuses sections
+/// that only touch or that occupy no file bytes.
+@test
+pub fn overlapping_sections(suite: Dir) -> Result[(), String] waits {
+    let limits = object.default_limits()
+    let mut b = tool_file(suite, "aarch64.o")?
+    let sections = go_ok(elf.parse_sections(b, limits), "aarch64.o")?
+    let h = go_ok(elf.parse_header(b, limits), "aarch64.o")?
+    let Some(text) = go_ok(elf.find_section(b, ".text", limits), ".text")? else {
+        return Error("no .text")
+    }
+    let Some(data) = go_ok(elf.find_section(b, ".data", limits), ".data")? else {
+        return Error("no .data")
+    }
+    let at = h.shoff + h.shentsize * data.index + 24
+    put(mut b, at, 8, text.offset + text.size - 1, true)
+    rejected(elf.parse_sections(b, limits), InvalidOffset)
+    put(mut b, at, 8, text.offset, true)
+    rejected(elf.parse_sections(b, limits), InvalidOffset)
+    // Give .data the last four bytes of .text.
+    let end = text.offset + text.size - 4
+    put(mut b, h.shoff + h.shentsize * text.index + 32, 8, text.size - 4, true)
+    put(mut b, at, 8, end, true)
+    put(mut b, at + 8, 8, 4, true)
+    let _ = go_ok(elf.parse_sections(b, limits), "sections that touch")?
+    put(mut b, at, 8, text.offset, true)
+    put(mut b, at + 8, 8, 0, true)
+    let _ = go_ok(elf.parse_sections(b, limits), "an empty section inside another")?
+    check(list.len(sections) == h.shnum, "section count")
+    let mut m = tool_file(suite, "arm64-macho.o")?
+    let image = go_ok(macho.inspect(m, limits), "arm64-macho.o")?
+    // Section headers follow the 32-byte header and the 72-byte segment command.
+    let second: u64 = 32 + 72 + 80 + 48
+    put(mut m, second, 4, image.segments[0].sections[0].offset, true)
+    rejected(macho.inspect(m, limits), InvalidOffset)
+    Ok(())
+}
+
+fn many_section(mut b: Bytes, i: u64, kind: u64, at: u64, size: u64, link: u64, stride: u64) {
+    let p = 64 + 64 * i
+    put(mut b, p, 4, 1, true)
+    put(mut b, p + 4, 4, kind, true)
+    put(mut b, p + 24, 8, at, true)
+    put(mut b, p + 32, 8, size, true)
+    put(mut b, p + 40, 4, link, true)
+    put(mut b, p + 56, 8, stride, true)
+}
+
+// `n` one-byte sections in falling file order, `n` symbols, relocations and
+// empty notes, and one name used by all of them.
+fn many_elf(n: u64) -> Bytes {
+    let strings = 64 + 64 * (n + 5)
+    let symbols = strings + 8
+    let relocations = symbols + 24 * n
+    let notes = relocations + 24 * n
+    let bodies = notes + 12 * n
+    let mut b = blank(bodies + n)
+    list.copy_from_slice(mut b, 0, b"\x7fELF\x02\x01\x01")
+    put(mut b, 16, 2, 1, true)
+    put(mut b, 18, 2, 62, true)
+    put(mut b, 20, 4, 1, true)
+    put(mut b, 40, 8, 64, true)
+    put(mut b, 52, 2, 64, true)
+    put(mut b, 58, 2, 64, true)
+    put(mut b, 60, 2, n + 5, true)
+    put(mut b, 62, 2, 1, true)
+    many_section(mut b, 1, elf.SHT_STRTAB, strings, 8, 0, 0)
+    many_section(mut b, 2, elf.SHT_SYMTAB, symbols, 24 * n, 1, 24)
+    many_section(mut b, 3, elf.SHT_RELA, relocations, 24 * n, 2, 24)
+    many_section(mut b, 4, elf.SHT_NOTE, notes, 12 * n, 0, 0)
+    list.copy_from_slice(mut b, strings + 1, b"name")
+    for i in 0u64 .. n {
+        many_section(mut b, 5 + i, 1, bodies + n - 1 - i, 1, 0, 0)
+        if i != 0 {
+            put(mut b, symbols + 24 * i, 4, 1, true)
+        }
+    }
+    take b
+}
+
+// One segment of `n` sections in falling file order, `n` rpaths, `n` symbols.
+fn many_macho(n: u64) -> Bytes {
+    let segment = 72 + 80 * n
+    let commands = segment + 24 * n + 24
+    let symbols = 32 + commands
+    let strings = symbols + 16 * n
+    let bodies = strings + 8
+    let total = bodies + n
+    let mut b = blank(total)
+    put(mut b, 0, 4, 0xfeedfacf, true)
+    put(mut b, 4, 4, 0x100000c, true)
+    put(mut b, 12, 4, 1, true)
+    put(mut b, 16, 4, n + 2, true)
+    put(mut b, 20, 4, commands, true)
+    command(mut b, 32, 0x19, segment, true)
+    put(mut b, 64, 8, total, true)
+    put(mut b, 80, 8, total, true)
+    put(mut b, 96, 4, n, true)
+    for i in 0u64 .. n {
+        let p = 104 + 80 * i
+        list.copy_from_slice(mut b, p, b"part")
+        put(mut b, p + 32, 8, bodies + n - 1 - i, true)
+        put(mut b, p + 40, 8, 1, true)
+        put(mut b, p + 48, 4, bodies + n - 1 - i, true)
+        let q = 32 + segment + 24 * i
+        command(mut b, q, 0x8000001c, 24, true)
+        put(mut b, q + 8, 4, 12, true)
+        list.copy_from_slice(mut b, q + 12, b"/lib")
+        put(mut b, symbols + 16 * i, 4, 1, true)
+        b[symbols + 16 * i + 4] = 1
+    }
+    let table = 32 + segment + 24 * n
+    command(mut b, table, 2, 24, true)
+    put(mut b, table + 8, 4, symbols, true)
+    put(mut b, table + 12, 4, n, true)
+    put(mut b, table + 16, 4, strings, true)
+    put(mut b, table + 20, 4, 8, true)
+    list.copy_from_slice(mut b, strings + 1, b"name")
+    take b
+}
+
+fn many_fat(n: u64) -> Bytes {
+    let base = 8 + 20 * n
+    let mut b = blank(base + n)
+    put(mut b, 0, 4, 0xcafebabe, false)
+    put(mut b, 4, 4, n, false)
+    for i in 0u64 .. n {
+        let p = 8 + 20 * i
+        put(mut b, p, 4, n - i, false)
+        put(mut b, p + 8, 4, base + n - 1 - i, false)
+        put(mut b, p + 12, 4, 1, false)
+    }
+    take b
+}
+
+fn many_archive(n: u64) -> Bytes {
+    let mut members: List[ar.Input] = list.new()
+    for i in 0u64 .. n {
+        list.push(mut members, ar.Input(name: "a-long-member-name-\(i).o", data: b"odd"))
+    }
+    result.unwrap(ar.write(members))
+}
+
+fn opens(b: Bytes) -> bool {
+    let limits = object.default_limits()
+    match object.sniff(b) {
+        MachO64 => read_macho(b) && result.is_ok(macho.parse_symbols(b, limits)),
+        MachOFat32 => result.is_ok(macho.parse_fat(b, limits)),
+        Ar => result.is_ok(ar.parse_all(b, limits)),
+        _ => {
+            let read = read_elf(b)
+            let sections = result.unwrap(elf.parse_sections(b, limits))
+            read && result.is_ok(elf.parse_symbols(b, sections[2], sections[1], limits))
+        },
+    }
+}
+
+fn steps_to_open(b: Bytes) -> u64 {
+    let mut low = 0u64
+    let mut high = 1u64 << 32
+    while high - low > 1 {
+        let middle = low + (high - low) / 2
+        let run = bound steps middle {
+            opens(b)
+        }
+        match run {
+            Ok(opened) => {
+                check(opened, "a generated file must open")
+                high = middle
+            },
+            Error(_) => {
+                low = middle
+            },
+        }
+    }
+    high
+}
+
+/// Catches parsing that rescans a table for each of its records, which lets a
+/// small file hold a reader for minutes. Four times the records may take at
+/// most six times the steps, and a rescan takes about sixteen.
+@test
+fn steps_follow_size() -> Result[(), ()] {
+    let shapes: List[
+        (String, Bytes, Bytes),
+    ] = [
+        ("ELF", many_elf(256), many_elf(1024)),
+        ("Mach-O", many_macho(256), many_macho(1024)),
+        ("universal", many_fat(256), many_fat(1024)),
+        ("archive", many_archive(256), many_archive(1024)),
+    ]
+    for (what, small, large) in shapes {
+        let one = steps_to_open(small)
+        let four = steps_to_open(large)
+        if one < 256 || four > 6 * one {
+            fail("\(what): \(one) steps for 256 records and \(four) for 1024")
+        }
+    }
+    Ok(())
+}

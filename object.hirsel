@@ -108,3 +108,21 @@ pub fn cstring(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[String,
         Error(_) => Error(BadStringTable),
     }
 }
+
+/// Refuse nonempty file spans, each an offset and a size already checked by
+/// `extent`, when any two share a byte.
+pub fn disjoint(take spans: List[(u64, u64)]) -> Result[(), Error] {
+    let mut sorted = take spans
+    list.sort(
+        mut sorted,
+        fn(a: (u64, u64), b: (u64, u64)) -> Order {
+            order.compare(a.0, b.0)
+        },
+    )
+    for i in 1u64 .. list.len(sorted) {
+        if sorted[i - 1].0 + sorted[i - 1].1 > sorted[i].0 {
+            return Error(InvalidOffset)
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,411 @@
+
+File: sparcv9.o
+Format: elf64-sparc
+Arch: sparcv9
+AddressSize: 64bit
+LoadName: <Not found>
+Sections [
+  Section {
+    Index: 0
+    Name:  (0)
+    Type: SHT_NULL (0x0)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x0
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 0
+    EntrySize: 0
+  }
+  Section {
+    Index: 1
+    Name: .strtab (100)
+    Type: SHT_STRTAB (0x3)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x478
+    Size: 164
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 2
+    Name: .text (12)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x6)
+      SHF_ALLOC (0x2)
+      SHF_EXECINSTR (0x4)
+    ]
+    Address: 0x0
+    Offset: 0x40
+    Size: 228
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 3
+    Name: .rela.text (7)
+    Type: SHT_RELA (0x4)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x268
+    Size: 480
+    Link: 9
+    Info: 2
+    AddressAlignment: 8
+    EntrySize: 24
+  }
+  Section {
+    Index: 4
+    Name: .rodata.str1.1 (149)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x32)
+      SHF_ALLOC (0x2)
+      SHF_MERGE (0x10)
+      SHF_STRINGS (0x20)
+    ]
+    Address: 0x0
+    Offset: 0x124
+    Size: 11
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 1
+  }
+  Section {
+    Index: 5
+    Name: .data (121)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x130
+    Size: 20
+    Link: 0
+    Info: 0
+    AddressAlignment: 8
+    EntrySize: 0
+  }
+  Section {
+    Index: 6
+    Name: .rela.data (116)
+    Type: SHT_RELA (0x4)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x448
+    Size: 48
+    Link: 9
+    Info: 5
+    AddressAlignment: 8
+    EntrySize: 24
+  }
+  Section {
+    Index: 7
+    Name: .bss (23)
+    Type: SHT_NOBITS (0x8)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x144
+    Size: 256
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 8
+    Name: .note.GNU-stack (60)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x144
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 9
+    Name: .symtab (108)
+    Type: SHT_SYMTAB (0x2)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x148
+    Size: 288
+    Link: 1
+    Info: 4
+    AddressAlignment: 8
+    EntrySize: 24
+  }
+]
+ProgramHeaders [
+]
+Relocations [
+  Section (3) .rela.text {
+    Relocation {
+      Offset: 0x8
+      Type: R_SPARC_PC22 (17)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x4
+    }
+    Relocation {
+      Offset: 0xC
+      Type: R_SPARC_PC10 (16)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x8
+    }
+    Relocation {
+      Offset: 0x14
+      Type: R_SPARC_GOT22 (15)
+      Symbol: counter (2)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x18
+      Type: R_SPARC_GOT10 (13)
+      Symbol: counter (2)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x3C
+      Type: R_SPARC_PC22 (17)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x4
+    }
+    Relocation {
+      Offset: 0x40
+      Type: R_SPARC_PC10 (16)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x8
+    }
+    Relocation {
+      Offset: 0x48
+      Type: R_SPARC_GOT22 (15)
+      Symbol: outside (7)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x4C
+      Type: R_SPARC_GOT10 (13)
+      Symbol: outside (7)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x70
+      Type: R_SPARC_PC22 (17)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x4
+    }
+    Relocation {
+      Offset: 0x74
+      Type: R_SPARC_PC10 (16)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (5)
+      Addend: 0x8
+    }
+    Relocation {
+      Offset: 0x7C
+      Type: R_SPARC_GOT22 (15)
+      Symbol: outside (7)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x80
+      Type: R_SPARC_GOT10 (13)
+      Symbol: outside (7)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x8C
+      Type: R_SPARC_GOT22 (15)
+      Symbol: counter (2)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x90
+      Type: R_SPARC_GOT10 (13)
+      Symbol: counter (2)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x98
+      Type: R_SPARC_GOT22 (15)
+      Symbol: names (9)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x9C
+      Type: R_SPARC_GOT10 (13)
+      Symbol: names (9)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xBC
+      Type: R_SPARC_WPLT30 (18)
+      Symbol: puts (10)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xC4
+      Type: R_SPARC_GOT22 (15)
+      Symbol: zeroed (11)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xC8
+      Type: R_SPARC_GOT10 (13)
+      Symbol: zeroed (11)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xDC
+      Type: R_SPARC_WPLT30 (18)
+      Symbol: weak_fn (4)
+      Addend: 0x0
+    }
+  }
+  Section (6) .rela.data {
+    Relocation {
+      Offset: 0x0
+      Type: R_SPARC_64 (32)
+      Symbol: .rodata.str1.1 (3)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x8
+      Type: R_SPARC_64 (32)
+      Symbol: .rodata.str1.1 (3)
+      Addend: 0x6
+    }
+  }
+]
+Symbols [
+  Symbol {
+    Name:  (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: sample.c (91)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: File (0x4)
+    Other: 0
+    Section: Absolute (0xFFF1)
+  }
+  Symbol {
+    Name: counter (34)
+    Value: 0x10
+    Size: 4
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x5)
+  }
+  Symbol {
+    Name: .rodata.str1.1 (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .rodata.str1.1 (0x4)
+  }
+  Symbol {
+    Name: weak_fn (52)
+    Value: 0x0
+    Size: 52
+    Binding: Weak (0x2)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: _GLOBAL_OFFSET_TABLE_ (127)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: hidden_fn (42)
+    Value: 0x34
+    Size: 52
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other [ (0x2)
+      STV_HIDDEN (0x2)
+    ]
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: outside (76)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: entry (1)
+    Value: 0x68
+    Size: 124
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: names (28)
+    Value: 0x0
+    Size: 16
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x5)
+  }
+  Symbol {
+    Name: puts (18)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: zeroed (84)
+    Value: 0x0
+    Size: 256
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .bss (0x7)
+  }
+]

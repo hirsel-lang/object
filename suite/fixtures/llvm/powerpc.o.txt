@@ -1,0 +1,385 @@
+
+File: powerpc.o
+Format: elf32-powerpc
+Arch: powerpc
+AddressSize: 32bit
+LoadName: <Not found>
+Sections [
+  Section {
+    Index: 0
+    Name:  (0)
+    Type: SHT_NULL (0x0)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x0
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 0
+    EntrySize: 0
+  }
+  Section {
+    Index: 1
+    Name: .strtab (100)
+    Type: SHT_STRTAB (0x3)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x2B8
+    Size: 146
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 2
+    Name: .text (12)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x6)
+      SHF_ALLOC (0x2)
+      SHF_EXECINSTR (0x4)
+    ]
+    Address: 0x0
+    Offset: 0x34
+    Size: 264
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 3
+    Name: .rela.text (7)
+    Type: SHT_RELA (0x4)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x234
+    Size: 60
+    Link: 11
+    Info: 2
+    AddressAlignment: 4
+    EntrySize: 12
+  }
+  Section {
+    Index: 4
+    Name: .got2 (140)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x13C
+    Size: 16
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 5
+    Name: .rela.got2 (135)
+    Type: SHT_RELA (0x4)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x270
+    Size: 48
+    Link: 11
+    Info: 4
+    AddressAlignment: 4
+    EntrySize: 12
+  }
+  Section {
+    Index: 6
+    Name: .data (129)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x14C
+    Size: 12
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 7
+    Name: .rela.data (124)
+    Type: SHT_RELA (0x4)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x2A0
+    Size: 24
+    Link: 11
+    Info: 6
+    AddressAlignment: 4
+    EntrySize: 12
+  }
+  Section {
+    Index: 8
+    Name: .bss (23)
+    Type: SHT_NOBITS (0x8)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x158
+    Size: 256
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 9
+    Name: .rodata (116)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x2)
+      SHF_ALLOC (0x2)
+    ]
+    Address: 0x0
+    Offset: 0x158
+    Size: 11
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 10
+    Name: .note.GNU-stack (60)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x163
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 11
+    Name: .symtab (108)
+    Type: SHT_SYMTAB (0x2)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x164
+    Size: 208
+    Link: 1
+    Info: 6
+    AddressAlignment: 4
+    EntrySize: 16
+  }
+]
+ProgramHeaders [
+]
+Relocations [
+  Section (3) .rela.text {
+    Relocation {
+      Offset: 0x0
+      Type: R_PPC_REL32 (26)
+      Symbol: .got2 (2)
+      Addend: 0x7FE8
+    }
+    Relocation {
+      Offset: 0x44
+      Type: R_PPC_REL32 (26)
+      Symbol: .got2 (2)
+      Addend: 0x7FE8
+    }
+    Relocation {
+      Offset: 0x88
+      Type: R_PPC_REL32 (26)
+      Symbol: .got2 (2)
+      Addend: 0x7FE4
+    }
+    Relocation {
+      Offset: 0xDC
+      Type: R_PPC_PLTREL24 (18)
+      Symbol: puts (9)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xEC
+      Type: R_PPC_REL24 (10)
+      Symbol: weak_fn (6)
+      Addend: 0x0
+    }
+  }
+  Section (5) .rela.got2 {
+    Relocation {
+      Offset: 0x0
+      Type: R_PPC_ADDR32 (1)
+      Symbol: .data (3)
+      Addend: 0x8
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_PPC_ADDR32 (1)
+      Symbol: outside (12)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0x8
+      Type: R_PPC_ADDR32 (1)
+      Symbol: names (10)
+      Addend: 0x0
+    }
+    Relocation {
+      Offset: 0xC
+      Type: R_PPC_ADDR32 (1)
+      Symbol: zeroed (11)
+      Addend: 0x0
+    }
+  }
+  Section (7) .rela.data {
+    Relocation {
+      Offset: 0x0
+      Type: R_PPC_ADDR32 (1)
+      Symbol: .rodata (5)
+      Addend: 0x5
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_PPC_ADDR32 (1)
+      Symbol: .rodata (5)
+      Addend: 0x0
+    }
+  }
+]
+Symbols [
+  Symbol {
+    Name:  (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: sample.c (91)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: File (0x4)
+    Other: 0
+    Section: Absolute (0xFFF1)
+  }
+  Symbol {
+    Name: .got2 (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .got2 (0x4)
+  }
+  Symbol {
+    Name: .data (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .data (0x6)
+  }
+  Symbol {
+    Name: counter (34)
+    Value: 0x8
+    Size: 4
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x6)
+  }
+  Symbol {
+    Name: .rodata (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .rodata (0x9)
+  }
+  Symbol {
+    Name: weak_fn (52)
+    Value: 0x4
+    Size: 64
+    Binding: Weak (0x2)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: hidden_fn (42)
+    Value: 0x48
+    Size: 64
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other [ (0x2)
+      STV_HIDDEN (0x2)
+    ]
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: entry (1)
+    Value: 0x8C
+    Size: 124
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: puts (18)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: names (28)
+    Value: 0x0
+    Size: 8
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x6)
+  }
+  Symbol {
+    Name: zeroed (84)
+    Value: 0x0
+    Size: 256
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .bss (0x8)
+  }
+  Symbol {
+    Name: outside (76)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+]

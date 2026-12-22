@@ -1,0 +1,492 @@
+
+File: mipsel.o
+Format: elf32-mips
+Arch: mipsel
+AddressSize: 32bit
+LoadName: <Not found>
+Sections [
+  Section {
+    Index: 0
+    Name:  (0)
+    Type: SHT_NULL (0x0)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x0
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 0
+    EntrySize: 0
+  }
+  Section {
+    Index: 1
+    Name: .strtab (147)
+    Type: SHT_STRTAB (0x3)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x360
+    Size: 210
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 2
+    Name: .text (11)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x6)
+      SHF_ALLOC (0x2)
+      SHF_EXECINSTR (0x4)
+    ]
+    Address: 0x0
+    Offset: 0x40
+    Size: 200
+    Link: 0
+    Info: 0
+    AddressAlignment: 16
+    EntrySize: 0
+  }
+  Section {
+    Index: 3
+    Name: .rel.text (7)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x2A0
+    Size: 152
+    Link: 14
+    Info: 2
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 4
+    Name: .mdebug.abi32 (173)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x108
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 5
+    Name: .pdr (66)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x108
+    Size: 96
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 6
+    Name: .rel.pdr (62)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x338
+    Size: 24
+    Link: 14
+    Info: 5
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 7
+    Name: .rodata.str1.1 (195)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x32)
+      SHF_ALLOC (0x2)
+      SHF_MERGE (0x10)
+      SHF_STRINGS (0x20)
+    ]
+    Address: 0x0
+    Offset: 0x168
+    Size: 11
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 1
+  }
+  Section {
+    Index: 8
+    Name: .data (167)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x180
+    Size: 12
+    Link: 0
+    Info: 0
+    AddressAlignment: 16
+    EntrySize: 0
+  }
+  Section {
+    Index: 9
+    Name: .rel.data (163)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x350
+    Size: 16
+    Link: 14
+    Info: 8
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 10
+    Name: .bss (22)
+    Type: SHT_NOBITS (0x8)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0x190
+    Size: 256
+    Link: 0
+    Info: 0
+    AddressAlignment: 16
+    EntrySize: 0
+  }
+  Section {
+    Index: 11
+    Name: .note.GNU-stack (107)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x190
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 12
+    Name: .reginfo (80)
+    Type: SHT_MIPS_REGINFO (0x70000006)
+    Flags [ (0x2)
+      SHF_ALLOC (0x2)
+    ]
+    Address: 0x0
+    Offset: 0x190
+    Size: 24
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 24
+  }
+  Section {
+    Index: 13
+    Name: .MIPS.abiflags (27)
+    Type: SHT_MIPS_ABIFLAGS (0x7000002A)
+    Flags [ (0x2)
+      SHF_ALLOC (0x2)
+    ]
+    Address: 0x0
+    Offset: 0x1A8
+    Size: 24
+    Link: 0
+    Info: 0
+    AddressAlignment: 8
+    EntrySize: 24
+  }
+  Section {
+    Index: 14
+    Name: .symtab (155)
+    Type: SHT_SYMTAB (0x2)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x1C0
+    Size: 224
+    Link: 1
+    Info: 6
+    AddressAlignment: 4
+    EntrySize: 16
+  }
+]
+ProgramHeaders [
+]
+Relocations [
+  Section (3) .rel.text {
+    Relocation {
+      Offset: 0x0
+      Type: R_MIPS_HI16 (5)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_MIPS_LO16 (6)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0xC
+      Type: R_MIPS_GOT16 (9)
+      Symbol: .data (5)
+    }
+    Relocation {
+      Offset: 0x10
+      Type: R_MIPS_LO16 (6)
+      Symbol: .data (5)
+    }
+    Relocation {
+      Offset: 0x1C
+      Type: R_MIPS_HI16 (5)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0x20
+      Type: R_MIPS_LO16 (6)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0x28
+      Type: R_MIPS_GOT16 (9)
+      Symbol: outside (9)
+    }
+    Relocation {
+      Offset: 0x38
+      Type: R_MIPS_HI16 (5)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0x3C
+      Type: R_MIPS_LO16 (6)
+      Symbol: _gp_disp (7)
+    }
+    Relocation {
+      Offset: 0x58
+      Type: R_MIPS_GOT16 (9)
+      Symbol: outside (9)
+    }
+    Relocation {
+      Offset: 0x64
+      Type: R_MIPS_GOT16 (9)
+      Symbol: .data (5)
+    }
+    Relocation {
+      Offset: 0x68
+      Type: R_MIPS_LO16 (6)
+      Symbol: .data (5)
+    }
+    Relocation {
+      Offset: 0x70
+      Type: R_MIPS_LO16 (6)
+      Symbol: .data (5)
+    }
+    Relocation {
+      Offset: 0x7C
+      Type: R_MIPS_GOT16 (9)
+      Symbol: names (11)
+    }
+    Relocation {
+      Offset: 0x88
+      Type: R_MIPS_CALL16 (11)
+      Symbol: puts (12)
+    }
+    Relocation {
+      Offset: 0x8C
+      Type: R_MIPS_JALR (37)
+      Symbol: puts (12)
+    }
+    Relocation {
+      Offset: 0x9C
+      Type: R_MIPS_GOT16 (9)
+      Symbol: zeroed (13)
+    }
+    Relocation {
+      Offset: 0xA8
+      Type: R_MIPS_CALL16 (11)
+      Symbol: weak_fn (6)
+    }
+    Relocation {
+      Offset: 0xAC
+      Type: R_MIPS_JALR (37)
+      Symbol: weak_fn (6)
+    }
+  }
+  Section (6) .rel.pdr {
+    Relocation {
+      Offset: 0x0
+      Type: R_MIPS_32 (2)
+      Symbol: weak_fn (6)
+    }
+    Relocation {
+      Offset: 0x20
+      Type: R_MIPS_32 (2)
+      Symbol: hidden_fn (8)
+    }
+    Relocation {
+      Offset: 0x40
+      Type: R_MIPS_32 (2)
+      Symbol: entry (10)
+    }
+  }
+  Section (9) .rel.data {
+    Relocation {
+      Offset: 0x0
+      Type: R_MIPS_32 (2)
+      Symbol: $.str (3)
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_MIPS_32 (2)
+      Symbol: $.str.1 (4)
+    }
+  }
+]
+Symbols [
+  Symbol {
+    Name:  (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: sample.c (138)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: File (0x4)
+    Other: 0
+    Section: Absolute (0xFFF1)
+  }
+  Symbol {
+    Name: counter (54)
+    Value: 0x8
+    Size: 4
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x8)
+  }
+  Symbol {
+    Name: $.str (48)
+    Value: 0x0
+    Size: 6
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .rodata.str1.1 (0x7)
+  }
+  Symbol {
+    Name: $.str.1 (187)
+    Value: 0x6
+    Size: 5
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .rodata.str1.1 (0x7)
+  }
+  Symbol {
+    Name: .data (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .data (0x8)
+  }
+  Symbol {
+    Name: weak_fn (99)
+    Value: 0x0
+    Size: 28
+    Binding: Weak (0x2)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: _gp_disp (71)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: hidden_fn (89)
+    Value: 0x1C
+    Size: 28
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other [ (0x2)
+      STV_HIDDEN (0x2)
+    ]
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: outside (123)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: entry (1)
+    Value: 0x38
+    Size: 144
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: names (42)
+    Value: 0x0
+    Size: 8
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x8)
+  }
+  Symbol {
+    Name: puts (17)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: zeroed (131)
+    Value: 0x0
+    Size: 256
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .bss (0xA)
+  }
+]

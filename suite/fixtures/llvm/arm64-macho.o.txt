@@ -1,0 +1,229 @@
+
+File: arm64-macho.o
+Format: Mach-O arm64
+Arch: aarch64
+AddressSize: 64bit
+Sections [
+  Section {
+    Index: 0
+    Name: __text (5F 5F 74 65 78 74 00 00 00 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x0
+    Size: 0x84
+    Offset: 568
+    Alignment: 2
+    RelocationOffset: 0x2E0
+    RelocationCount: 15
+    Type: Regular (0x0)
+    Attributes [ (0x800004)
+      PureInstructions (0x800000)
+      SomeInstructions (0x4)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 1
+    Name: __cstring (5F 5F 63 73 74 72 69 6E 67 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x84
+    Size: 0xB
+    Offset: 700
+    Alignment: 0
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: CStringLiterals (0x2)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 2
+    Name: __data (5F 5F 64 61 74 61 00 00 00 00 00 00 00 00 00 00)
+    Segment: __DATA (5F 5F 44 41 54 41 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x90
+    Size: 0x14
+    Offset: 712
+    Alignment: 3
+    RelocationOffset: 0x358
+    RelocationCount: 2
+    Type: Regular (0x0)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+  Section {
+    Index: 3
+    Name: __common (5F 5F 63 6F 6D 6D 6F 6E 00 00 00 00 00 00 00 00)
+    Segment: __DATA (5F 5F 44 41 54 41 00 00 00 00 00 00 00 00 00 00)
+    Address: 0xA4
+    Size: 0x100
+    Offset: 0
+    Alignment: 2
+    RelocationOffset: 0x0
+    RelocationCount: 0
+    Type: ZeroFill (0x1)
+    Attributes [ (0x0)
+    ]
+    Reserved1: 0x0
+    Reserved2: 0x0
+    Reserved3: 0x0
+  }
+]
+NeededLibraries [
+]
+Symbols [
+  Symbol {
+    Name: ltmp0 (101)
+    Type: Section (0xE)
+    Section: __text (0x1)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x0
+  }
+  Symbol {
+    Name: _counter (28)
+    Type: Section (0xE)
+    Section: __data (0x3)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0xA0
+  }
+  Symbol {
+    Name: ltmp1 (86)
+    Type: Section (0xE)
+    Section: __cstring (0x2)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x84
+  }
+  Symbol {
+    Name: l_.str (21)
+    Type: Section (0xE)
+    Section: __cstring (0x2)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x84
+  }
+  Symbol {
+    Name: l_.str.1 (92)
+    Type: Section (0xE)
+    Section: __cstring (0x2)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x8A
+  }
+  Symbol {
+    Name: ltmp2 (80)
+    Type: Section (0xE)
+    Section: __data (0x3)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x90
+  }
+  Symbol {
+    Name: ltmp3 (74)
+    Type: Section (0xE)
+    Section: __common (0x4)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0xA4
+  }
+  Symbol {
+    Name: _entry (1)
+    Extern
+    Type: Section (0xE)
+    Section: __text (0x1)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x24
+  }
+  Symbol {
+    Name: _hidden_fn (37)
+    PrivateExtern
+    Extern
+    Type: Section (0xE)
+    Section: __text (0x1)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x10
+  }
+  Symbol {
+    Name: _names (14)
+    Extern
+    Type: Section (0xE)
+    Section: __data (0x3)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x90
+  }
+  Symbol {
+    Name: _weak_fn (48)
+    Extern
+    Type: Section (0xE)
+    Section: __text (0x1)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x80)
+      WeakDef (0x80)
+    ]
+    Value: 0x0
+  }
+  Symbol {
+    Name: _zeroed (66)
+    Extern
+    Type: Section (0xE)
+    Section: __common (0x4)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0xA4
+  }
+  Symbol {
+    Name: _outside (57)
+    Extern
+    Type: Undef (0x0)
+    Section:  (0x0)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x0
+  }
+  Symbol {
+    Name: _puts (8)
+    Extern
+    Type: Undef (0x0)
+    Section:  (0x0)
+    RefType: UndefinedNonLazy (0x0)
+    Flags [ (0x0)
+    ]
+    Value: 0x0
+  }
+]
+Segment {
+  Cmd: LC_SEGMENT_64
+  Name: 
+  Size: 392
+  vmaddr: 0x0
+  vmsize: 0x1A4
+  fileoff: 568
+  filesize: 164
+  maxprot: rwx
+  initprot: rwx
+  nsects: 4
+  flags: 0x0
+}

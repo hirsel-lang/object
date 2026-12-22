@@ -1,0 +1,353 @@
+
+File: i386.o
+Format: elf32-i386
+Arch: i386
+AddressSize: 32bit
+LoadName: <Not found>
+Sections [
+  Section {
+    Index: 0
+    Name:  (0)
+    Type: SHT_NULL (0x0)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x0
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 0
+    EntrySize: 0
+  }
+  Section {
+    Index: 1
+    Name: .strtab (99)
+    Type: SHT_STRTAB (0x3)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0x204
+    Size: 162
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 2
+    Name: .text (11)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x6)
+      SHF_ALLOC (0x2)
+      SHF_EXECINSTR (0x4)
+    ]
+    Address: 0x0
+    Offset: 0x34
+    Size: 129
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 3
+    Name: .rel.text (7)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x19C
+    Size: 88
+    Link: 9
+    Info: 2
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 4
+    Name: .rodata.str1.1 (147)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x32)
+      SHF_ALLOC (0x2)
+      SHF_MERGE (0x10)
+      SHF_STRINGS (0x20)
+    ]
+    Address: 0x0
+    Offset: 0xB5
+    Size: 11
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 1
+  }
+  Section {
+    Index: 5
+    Name: .data (119)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0xC0
+    Size: 12
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 6
+    Name: .rel.data (115)
+    Type: SHT_REL (0x9)
+    Flags [ (0x40)
+      SHF_INFO_LINK (0x40)
+    ]
+    Address: 0x0
+    Offset: 0x1F4
+    Size: 16
+    Link: 9
+    Info: 5
+    AddressAlignment: 4
+    EntrySize: 8
+  }
+  Section {
+    Index: 7
+    Name: .bss (22)
+    Type: SHT_NOBITS (0x8)
+    Flags [ (0x3)
+      SHF_ALLOC (0x2)
+      SHF_WRITE (0x1)
+    ]
+    Address: 0x0
+    Offset: 0xCC
+    Size: 256
+    Link: 0
+    Info: 0
+    AddressAlignment: 4
+    EntrySize: 0
+  }
+  Section {
+    Index: 8
+    Name: .note.GNU-stack (59)
+    Type: SHT_PROGBITS (0x1)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0xCC
+    Size: 0
+    Link: 0
+    Info: 0
+    AddressAlignment: 1
+    EntrySize: 0
+  }
+  Section {
+    Index: 9
+    Name: .symtab (107)
+    Type: SHT_SYMTAB (0x2)
+    Flags [ (0x0)
+    ]
+    Address: 0x0
+    Offset: 0xCC
+    Size: 208
+    Link: 1
+    Info: 5
+    AddressAlignment: 4
+    EntrySize: 16
+  }
+]
+ProgramHeaders [
+]
+Relocations [
+  Section (3) .rel.text {
+    Relocation {
+      Offset: 0x8
+      Type: R_386_GOTPC (10)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (6)
+    }
+    Relocation {
+      Offset: 0xE
+      Type: R_386_GOTOFF (9)
+      Symbol: .data (4)
+    }
+    Relocation {
+      Offset: 0x1F
+      Type: R_386_GOTPC (10)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (6)
+    }
+    Relocation {
+      Offset: 0x29
+      Type: R_386_GOT32X (43)
+      Symbol: outside (8)
+    }
+    Relocation {
+      Offset: 0x3C
+      Type: R_386_GOTPC (10)
+      Symbol: _GLOBAL_OFFSET_TABLE_ (6)
+    }
+    Relocation {
+      Offset: 0x46
+      Type: R_386_GOT32X (43)
+      Symbol: outside (8)
+    }
+    Relocation {
+      Offset: 0x51
+      Type: R_386_GOTOFF (9)
+      Symbol: .data (4)
+    }
+    Relocation {
+      Offset: 0x5D
+      Type: R_386_GOTOFF (9)
+      Symbol: names (10)
+    }
+    Relocation {
+      Offset: 0x65
+      Type: R_386_PLT32 (4)
+      Symbol: puts (11)
+    }
+    Relocation {
+      Offset: 0x6F
+      Type: R_386_GOTOFF (9)
+      Symbol: zeroed (12)
+    }
+    Relocation {
+      Offset: 0x77
+      Type: R_386_PC32 (2)
+      Symbol: weak_fn (5)
+    }
+  }
+  Section (6) .rel.data {
+    Relocation {
+      Offset: 0x0
+      Type: R_386_32 (1)
+      Symbol: .rodata.str1.1 (3)
+    }
+    Relocation {
+      Offset: 0x4
+      Type: R_386_32 (1)
+      Symbol: .rodata.str1.1 (3)
+    }
+  }
+]
+Symbols [
+  Symbol {
+    Name:  (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: sample.c (90)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: File (0x4)
+    Other: 0
+    Section: Absolute (0xFFF1)
+  }
+  Symbol {
+    Name: counter (33)
+    Value: 0x8
+    Size: 4
+    Binding: Local (0x0)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x5)
+  }
+  Symbol {
+    Name: .rodata.str1.1 (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .rodata.str1.1 (0x4)
+  }
+  Symbol {
+    Name: .data (0)
+    Value: 0x0
+    Size: 0
+    Binding: Local (0x0)
+    Type: Section (0x3)
+    Other: 0
+    Section: .data (0x5)
+  }
+  Symbol {
+    Name: weak_fn (51)
+    Value: 0x0
+    Size: 23
+    Binding: Weak (0x2)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: _GLOBAL_OFFSET_TABLE_ (125)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: hidden_fn (41)
+    Value: 0x17
+    Size: 26
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other [ (0x2)
+      STV_HIDDEN (0x2)
+    ]
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: outside (75)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: entry (1)
+    Value: 0x31
+    Size: 80
+    Binding: Global (0x1)
+    Type: Function (0x2)
+    Other: 0
+    Section: .text (0x2)
+  }
+  Symbol {
+    Name: names (27)
+    Value: 0x0
+    Size: 8
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .data (0x5)
+  }
+  Symbol {
+    Name: puts (17)
+    Value: 0x0
+    Size: 0
+    Binding: Global (0x1)
+    Type: None (0x0)
+    Other: 0
+    Section: Undefined (0x0)
+  }
+  Symbol {
+    Name: zeroed (83)
+    Value: 0x0
+    Size: 256
+    Binding: Global (0x1)
+    Type: Object (0x1)
+    Other: 0
+    Section: .bss (0x7)
+  }
+]

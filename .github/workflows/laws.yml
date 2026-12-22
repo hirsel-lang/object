@@ -18,7 +18,38 @@ jobs:
     with:
       # Tests run in fresh directories, so the suite reads its corpus through a bound fixture.
       tests: . --grant Fs --fixture suite=suite
-      floors: '{". --grant Fs --fixture suite=suite": 29}'
+      floors: '{". --grant Fs --fixture suite=suite": 33}'
       required: |-
-        hirsel.ai/object@1/laws/go_debug_elf_files
-        hirsel.ai/object@1/laws/go_debug_macho_files
+        hirsel.ai/object@1/laws/ar_bad_headers
+hirsel.ai/object@1/laws/ar_bad_names
+hirsel.ai/object@1/laws/ar_bsd_extended
+hirsel.ai/object@1/laws/ar_debian_container
+hirsel.ai/object@1/laws/ar_gnu_wire
+hirsel.ai/object@1/laws/ar_indexes
+hirsel.ai/object@1/laws/ar_limits
+hirsel.ai/object@1/laws/ar_round_trip
+hirsel.ai/object@1/laws/ar_thin_references
+hirsel.ai/object@1/laws/assembled_object
+hirsel.ai/object@1/laws/clang_arm64_object
+hirsel.ai/object@1/laws/damaged_files
+hirsel.ai/object@1/laws/elf32_orders
+hirsel.ai/object@1/laws/elf64_linux
+hirsel.ai/object@1/laws/elf_bad_headers
+hirsel.ai/object@1/laws/elf_bad_ranges
+hirsel.ai/object@1/laws/elf_bad_tables
+hirsel.ai/object@1/laws/elf_limits
+hirsel.ai/object@1/laws/go_debug_elf_files
+hirsel.ai/object@1/laws/go_debug_macho_files
+hirsel.ai/object@1/laws/llvm_readobj_files
+hirsel.ai/object@1/laws/mach_bad_dysymtab
+hirsel.ai/object@1/laws/mach_bad_fields
+hirsel.ai/object@1/laws/mach_commands
+hirsel.ai/object@1/laws/mach_limits
+hirsel.ai/object@1/laws/mach_orders
+hirsel.ai/object@1/laws/overlapping_sections
+hirsel.ai/object@1/laws/prefixes
+hirsel.ai/object@1/laws/ranges
+hirsel.ai/object@1/laws/sectionless_dynamic_and_notes
+hirsel.ai/object@1/laws/steps_follow_size
+hirsel.ai/object@1/laws/universal_bad_arches
+hirsel.ai/object@1/laws/universal_orders
