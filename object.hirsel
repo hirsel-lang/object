@@ -103,9 +103,9 @@ pub fn cstring(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[String,
         return Error(BadStringTable)
     }
     left -= z - at + 1
-    match string.from_utf8(clone(list.slice(input, at, z))) {
-        Ok(take s) => Ok(take s),
-        Error(_) => Error(BadStringTable),
+    match string.view_utf8(list.slice(input, at, z)) {
+        Some(text) => Ok(clone(text)),
+        None => Error(BadStringTable),
     }
 }
 

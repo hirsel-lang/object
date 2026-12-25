@@ -246,3 +246,106 @@ fn clang_arm64_object() -> Result[(), ()] {
     check(macho.section_data(b, s) == Ok(b"*"), "Clang code")
     Ok(())
 }
+
+@test
+fn universal_errors_follow_sorted_pair_order() {
+    let limits = object.default_limits()
+    let mut rng = std.rand.new(0x666174, 3)
+    for w in [4u64, 8u64] {
+        for le in [false, true] {
+            for duplicate in 1u64 .. 6 {
+                for overlap in 1u64 .. 6 {
+                    let mut ranks: List[u64] = [0, 1, 2, 3, 4]
+                    std.rand.shuffle(mut rng, mut ranks)
+                    let mut b = blank(256)
+                    put(
+                        mut b,
+                        0,
+                        4,
+                        if w == 4 {
+                            0xcafebabe
+                        } else {
+                            0xcafebabf
+                        },
+                        le,
+                    )
+                    put(mut b, 4, 4, 5, le)
+                    for i in 0u64 .. 5 {
+                        let p = 8 + i * (8 + 3 * w)
+                        let cpu = if i == duplicate {
+                            i - 1
+                        } else {
+                            i
+                        }
+                        let size = if ranks[i] + 1 == overlap && overlap < 5 {
+                            9u64
+                        } else {
+                            8u64
+                        }
+                        put(mut b, p, 4, cpu, le)
+                        put(mut b, p + 8, w, 192 + 8 * ranks[i], le)
+                        put(mut b, p + 8 + w, w, size, le)
+                    }
+                    let parsed = macho.parse_fat(b, limits)
+                    if overlap < duplicate {
+                        rejected(take parsed, InvalidOffset)
+                    } else if duplicate < 5 {
+                        rejected(take parsed, CorruptHeader)
+                    } else {
+                        let rows = result.unwrap(take parsed)
+                        for i in 0u64 .. 5 {
+                            assert(rows[i].cpu_type == i && rows[i].offset == 192 + 8 * ranks[i])
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@test
+fn fixed_names_and_string_tables_obey_byte_limits() {
+    for le in [true, false] {
+        let mut b = blank(104)
+        put(mut b, 0, 4, 0xfeedfacf, le)
+        put(mut b, 16, 4, 1, le)
+        put(mut b, 20, 4, 72, le)
+        command(mut b, 32, macho.LC_SEGMENT_64, 72, le)
+        let mut limits = object.default_limits()
+        for n in 0u64 .. 17 {
+            let mut field = list.filled(17, 0xffu8)
+            for i in 0u64 .. n {
+                field[i] = b'a'
+            }
+            field[n] = 0
+            let expected = clone(string.slice("aaaaaaaaaaaaaaaa", 0, n))
+            list.copy_from_slice(mut b, 40, list.slice(field, 0, 16))
+            limits.max_string_bytes = n
+            let segments = result.unwrap(macho.parse_segments(b, limits))
+            assert(segments[0].name == expected)
+            let mut left = n + 1
+            assert(object.cstring(field, 0, 17, mut left) == Ok(expected))
+            assert(left == 0)
+            left = n
+            assert(object.cstring(field, 0, 17, mut left) == Error(LimitExceeded))
+            assert(left == n)
+            if n > 0 {
+                limits.max_string_bytes = n - 1
+                rejected(macho.parse_segments(b, limits), LimitExceeded)
+                b[39 + n] = 0xc2
+                rejected(macho.parse_segments(b, limits), LimitExceeded)
+                limits.max_string_bytes = n
+                rejected(macho.parse_segments(b, limits), BadStringTable)
+                field[n - 1] = 0xc2
+                left = n + 1
+                assert(object.cstring(field, 0, 17, mut left) == Error(BadStringTable))
+                assert(left == 0)
+            }
+        }
+
+        let name = "αβγδεζηθ"
+        list.copy_from_slice(mut b, 40, string.as_bytes(name))
+        limits.max_string_bytes = 16
+        assert(result.unwrap(macho.parse_segments(b, limits))[0].name == name)
+    }
+}

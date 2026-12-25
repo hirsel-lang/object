@@ -194,8 +194,9 @@ pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], objec
         32
     }
     let end = object.extent(b, 8, n, stride)?
-    let mut out: List[FatArch] = list.new()
-    let mut cpus: List[u64] = list.new()
+    let mut out: List[FatArch] = list.with_capacity(n)
+    let mut cpus: List[u64] = list.with_capacity(n)
+    let mut sorted: List[u64] = list.with_capacity(n)
     for i in 0u64 .. n {
         let p = 8 + i * stride
         let offset = if stride == 20 {
@@ -218,6 +219,7 @@ pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], objec
         }
         let _ = object.extent(b, offset, size, 1)?
         list.push(mut cpus, wide(b, p, e))
+        list.push(mut sorted, i)
         list.push(
             mut out,
             FatArch(
@@ -230,24 +232,19 @@ pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], objec
         )
     }
     // Preserve file order in the result. Check overlaps in address order.
-    let mut sorted = clone(out)
     list.sort(
         mut sorted,
-        fn(a: FatArch, b: FatArch) -> Order {
-            order.compare(a.offset, b.offset)
-        },
-    )
-    list.sort(
-        mut cpus,
         fn(a: u64, b: u64) -> Order {
-            order.compare(a, b)
+            order.compare(out[a].offset, out[b].offset)
         },
     )
+    list.sort_ordered(mut cpus)
     for i in 1u64 .. n {
         if cpus[i - 1] == cpus[i] {
             return Error(CorruptHeader)
         }
-        if sorted[i - 1].offset + sorted[i - 1].size > sorted[i].offset {
+        let prev = out[sorted[i - 1]]
+        if prev.offset + prev.size > out[sorted[i]].offset {
             return Error(InvalidOffset)
         }
     }
@@ -306,9 +303,9 @@ fn fixed(b: Bytes, p: u64, mut left: u64) -> Result[String, object.Error] {
         return Error(LimitExceeded)
     }
     left -= end - p
-    match string.from_utf8(clone(list.slice(b, p, end))) {
-        Ok(take name) => Ok(take name),
-        Error(_) => Error(BadStringTable),
+    match string.view_utf8(list.slice(b, p, end)) {
+        Some(text) => Ok(clone(text)),
+        None => Error(BadStringTable),
     }
 }
 
