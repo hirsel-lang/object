@@ -301,22 +301,55 @@ fn segment_libraries(
     Ok(take out)
 }
 
+fn section_libraries(
+    b: Bytes,
+    h: Header,
+    dyn: SectionHeader,
+    limits: object.Limits,
+) -> Result[List[String], object.Error] {
+    let w = width(h)
+    let count = entries(b, dyn, 2 * w, limits)?
+    let strtab = section(b, h, dyn.link)?
+    let mut out: List[String] = list.new()
+    let mut left = limits.max_string_bytes
+    let mut validated = false
+    for i in 0u64 .. count {
+        let p = dyn.offset + i * 2 * w
+        let tag = field(b, p, h.endian, h.is_64)
+        if tag == DT_NULL {
+            return Ok(take out)
+        }
+        if tag != DT_NEEDED && tag != DT_SONAME && tag != DT_RPATH && tag != DT_RUNPATH {
+            continue
+        }
+        if !validated {
+            validate_strings(b, strtab, limits)?
+            validated = true
+        }
+        let n = field(b, p + w, h.endian, h.is_64)
+        if n == 0 {
+            if tag == DT_NEEDED {
+                list.push(mut out, "")
+            }
+            continue
+        }
+        if n >= strtab.size {
+            return Error(BadStringTable)
+        }
+        let name = object.cstring_view(b, strtab.offset + n, strtab.offset + strtab.size, mut left)?
+        if tag == DT_NEEDED {
+            list.push(mut out, clone(name))
+        }
+    }
+    Error(CorruptHeader)
+}
+
 pub fn needed_libraries(b: Bytes, limits: object.Limits) -> Result[List[String], object.Error] {
     let h = parse_header(b, limits)?
-    let mut out: List[String] = list.new()
     for i in 0u64 .. h.shnum {
         let s = section(b, h, i)?
         if s.kind == SHT_DYNAMIC {
-            let table = parse_dynamic(b, s, limits)?
-            for item in table {
-                if item.tag == DT_NEEDED {
-                    let Some(name) = item.name else {
-                        return Error(BadStringTable)
-                    }
-                    list.push(mut out, clone(name))
-                }
-            }
-            return Ok(take out)
+            return section_libraries(b, h, s, limits)
         }
     }
     let segments = parse_segments(b, limits)?
@@ -325,79 +358,93 @@ pub fn needed_libraries(b: Bytes, limits: object.Limits) -> Result[List[String],
             return segment_libraries(b, h, segments, seg, limits)
         }
     }
-    Ok(take out)
+    Ok(list.new())
+}
+
+type NoteRange {
+    owner: u64,
+    stop: u64,
+    kind: u64,
+    descriptor: u64,
+    end: u64,
 }
 
 fn aligned(p: u64, alignment: u64, end: u64) -> Result[u64, object.Error] {
-    let pad = (alignment - p % alignment) % alignment
+    let mask = alignment - 1
+    let pad = (alignment - (p & mask)) & mask
     if pad > end - p {
         return Error(Truncated)
     }
     Ok(p + pad)
 }
 
-fn notes(
+fn next_note(
     b: Bytes,
     e: object.Endian,
-    start: u64,
-    size: u64,
     align: u64,
+    mut p: u64,
     mut budget: object.Limits,
-    build_only: bool,
-) -> Result[List[Note], object.Error] {
-    let end = object.extent(b, start, size, 1)?
-    if align > 4 && align != 8 {
-        return Error(CorruptHeader)
+) -> Result[NoteRange, object.Error] {
+    if budget.max_symbols == 0 {
+        return Error(LimitExceeded)
     }
+    budget.max_symbols -= 1
+    let end = list.len(b)
+    if end - p < 12 {
+        return Error(Truncated)
+    }
+    let (namesz, descsz, kind): (u32, u32, u32) = if e == Little {
+        (list.word_le(b, p), list.word_le(b, p + 4), list.word_le(b, p + 8))
+    } else {
+        (list.word_be(b, p), list.word_be(b, p + 4), list.word_be(b, p + 8))
+    }
+    let n: u64 = int.widen(namesz)
+    let d: u64 = int.widen(descsz)
+    let owner = p + 12
+    if n > end - owner {
+        return Error(Truncated)
+    }
+    if n > budget.max_string_bytes {
+        return Error(LimitExceeded)
+    }
+    budget.max_string_bytes -= n
     let alignment: u64 = if align == 8 {
         8
     } else {
         4
     }
-    let mut out: List[Note] = list.new()
-    let mut p = start
-    while p < end {
-        if budget.max_symbols == 0 {
-            return Error(LimitExceeded)
-        }
-        budget.max_symbols -= 1
-        if end - p < 12 {
-            return Error(Truncated)
-        }
-        let n = word(b, p, e)
-        let d = word(b, p + 4, e)
-        let kind = word(b, p + 8, e)
-        p += 12
-        if n > end - p {
-            return Error(Truncated)
-        }
-        if n > budget.max_string_bytes {
-            return Error(LimitExceeded)
-        }
-        budget.max_string_bytes -= n
-        let stop = if n != 0 && b[p + n - 1] == 0 {
-            p + n - 1
-        } else {
-            p + n
-        }
-        let owner = list.slice(b, p, stop)
-        p = start + aligned(p + n - start, alignment, size)?
-        if d > end - p {
-            return Error(Truncated)
-        }
-        let next = start + aligned(p + d - start, alignment, size)?
-        if !build_only || (kind == NT_GNU_BUILD_ID && owner == b"GNU") {
-            list.push(
-                mut out,
-                Note(owner: clone(owner), kind: kind, descriptor: clone(list.slice(b, p, p + d))),
-            )
-            if build_only {
-                break
-            }
-        }
-        p = next
+    let stop = if n != 0 && b[owner + n - 1] == 0 {
+        owner + n - 1
+    } else {
+        owner + n
     }
-    Ok(take out)
+    let descriptor = aligned(owner + n, alignment, end)?
+    if d > end - descriptor {
+        return Error(Truncated)
+    }
+    p = aligned(descriptor + d, alignment, end)?
+    Ok(NoteRange(
+        owner: owner,
+        stop: stop,
+        kind: int.widen(kind),
+        descriptor: descriptor,
+        end: descriptor + d,
+    ))
+}
+
+fn read_note(
+    data: Bytes,
+    e: object.Endian,
+    align: u64,
+    mut p: u64,
+    mut budget: object.Limits,
+) -> Result[Note, object.Error] {
+    let n = next_note(data, e, align, mut p, mut budget)?
+    Ok(Note(
+        owner: clone(list.slice(data, n.owner, n.stop)),
+        kind: n.kind,
+        descriptor: clone(list.slice(data, n.descriptor, n.end)),
+    ))
 }
 
 pub fn parse_notes(
@@ -409,8 +456,51 @@ pub fn parse_notes(
     if s.kind != SHT_NOTE {
         return Error(CorruptHeader)
     }
+    let end = object.extent(b, s.offset, s.size, 1)?
+    if s.addralign > 4 && s.addralign != 8 {
+        return Error(CorruptHeader)
+    }
+    if s.size == 0 {
+        return Ok(list.new())
+    }
+    let data = list.slice(b, s.offset, end)
     let mut budget = limits
-    notes(b, h.endian, s.offset, s.size, s.addralign, mut budget, false)
+    let mut p = 0u64
+    let first = read_note(data, h.endian, s.addralign, mut p, mut budget)?
+    if p == s.size {
+        return Ok([take first])
+    }
+    let mut out: List[
+        Note,
+    ] = list.with_capacity(order.min(order.min(s.size / p, limits.max_symbols), 64))
+    list.push(mut out, take first)
+    while p < s.size {
+        list.push(mut out, read_note(data, h.endian, s.addralign, mut p, mut budget)?)
+    }
+    Ok(take out)
+}
+
+fn note_id(
+    b: Bytes,
+    e: object.Endian,
+    start: u64,
+    size: u64,
+    align: u64,
+    mut budget: object.Limits,
+) -> Result[Option[Bytes], object.Error] {
+    let end = object.extent(b, start, size, 1)?
+    if align > 4 && align != 8 {
+        return Error(CorruptHeader)
+    }
+    let data = list.slice(b, start, end)
+    let mut p = 0u64
+    while p < size {
+        let n = next_note(data, e, align, mut p, mut budget)?
+        if n.kind == NT_GNU_BUILD_ID && list.slice(data, n.owner, n.stop) == b"GNU" {
+            return Ok(Some(clone(list.slice(data, n.descriptor, n.end))))
+        }
+    }
+    Ok(None())
 }
 
 pub fn build_id(b: Bytes, limits: object.Limits) -> Result[Option[Bytes], object.Error] {
@@ -421,9 +511,9 @@ pub fn build_id(b: Bytes, limits: object.Limits) -> Result[Option[Bytes], object
         let s = section(b, h, i)?
         if s.kind == SHT_NOTE {
             found_notes = true
-            let mut ids = notes(b, h.endian, s.offset, s.size, s.addralign, mut budget, true)?
-            if list.len(ids) != 0 {
-                return Ok(Some(replace(mut ids[0].descriptor, list.new())))
+            let id = note_id(b, h.endian, s.offset, s.size, s.addralign, mut budget)?
+            if id != None() {
+                return Ok(take id)
             }
         }
     }
@@ -431,17 +521,9 @@ pub fn build_id(b: Bytes, limits: object.Limits) -> Result[Option[Bytes], object
         let segments = parse_segments(b, limits)?
         for seg in segments {
             if seg.kind == PT_NOTE {
-                let mut ids = notes(
-                    b,
-                    h.endian,
-                    seg.offset,
-                    seg.filesz,
-                    seg.align,
-                    mut budget,
-                    true,
-                )?
-                if list.len(ids) != 0 {
-                    return Ok(Some(replace(mut ids[0].descriptor, list.new())))
+                let id = note_id(b, h.endian, seg.offset, seg.filesz, seg.align, mut budget)?
+                if id != None() {
+                    return Ok(take id)
                 }
             }
         }

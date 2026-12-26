@@ -92,6 +92,16 @@ pub fn data(input: Bytes, at: u64, size: u64) -> Result[Bytes, Error] {
 
 /// Decode at most the remaining budget, including a required in-range NUL.
 pub fn cstring(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[String, Error] {
+    let text = cstring_view(input, at, end, mut left)?
+    Ok(clone(text))
+}
+
+pkg fn cstring_view(
+    input: Bytes,
+    at: u64,
+    end: u64,
+    mut left: u64,
+) -> Result[View[String], Error] in input noalloc {
     if at >= end || end > list.len(input) {
         return Error(BadStringTable)
     }
@@ -104,7 +114,7 @@ pub fn cstring(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[String,
     }
     left -= z - at + 1
     match string.view_utf8(list.slice(input, at, z)) {
-        Some(text) => Ok(clone(text)),
+        Some(text) => Ok(text),
         None => Error(BadStringTable),
     }
 }

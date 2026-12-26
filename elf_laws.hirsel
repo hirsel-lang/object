@@ -227,10 +227,119 @@ fn dynamic_strings_are_checked_on_first_use() -> Result[(), ()] {
     b[896] = 0
     let entries = result.unwrap(elf.parse_dynamic(b, dynamic, l))
     check(list.len(entries) == 1 && entries[0].name == None(), "unused string table")
+    check(elf.needed_libraries(b, l) == Ok([]), "unused dynamic strings")
     for tag in [1u8, 14u8, 15u8, 29u8] {
         b[896] = tag
         rejected(elf.parse_dynamic(b, dynamic, l), BadStringTable)
+        rejected(elf.needed_libraries(b, l), BadStringTable)
     }
+    Ok(())
+}
+
+@test
+fn elf_needed_order_and_failures() -> Result[(), ()] {
+    for w in [4u64, 8u64] {
+        for le in [true, false] {
+            let mut b = elf_image(w, le, 62)
+            let mut l = object.default_limits()
+            put(mut b, 880 + 2 * w, w, elf.DT_NEEDED, le)
+            put(mut b, 880 + 4 * w, w, elf.DT_NEEDED, le)
+            put(mut b, 880 + 5 * w, w, 25, le)
+            put(mut b, 880 + 6 * w, w, elf.DT_NEEDED, le)
+            put(mut b, 880 + 7 * w, w, 0, le)
+            check(
+                elf.needed_libraries(b, l) == Ok(["liba.so", "self", "liba.so", ""]),
+                "ordered names",
+            )
+            l.max_symbols = 4
+            rejected(elf.needed_libraries(b, l), LimitExceeded)
+            l.max_symbols = 5
+            l.max_string_bytes = 63
+            rejected(elf.needed_libraries(b, l), LimitExceeded)
+            l.max_string_bytes = 64
+            put(mut b, 880 + 8 * w, w, elf.DT_STRTAB, le)
+            rejected(elf.needed_libraries(b, l), CorruptHeader)
+            put(mut b, 880 + 3 * w, w, 64, le)
+            for tag in [elf.DT_NEEDED, elf.DT_SONAME, elf.DT_RPATH, elf.DT_RUNPATH] {
+                put(mut b, 880 + 2 * w, w, tag, le)
+                rejected(elf.needed_libraries(b, l), BadStringTable)
+            }
+            put(mut b, 880 + 8 * w, w, elf.DT_NULL, le)
+            put(mut b, 880 + 3 * w, w, 33, le)
+            b[801] = 255
+            rejected(elf.needed_libraries(b, l), BadStringTable)
+            list.fill_slice(mut b, 769, 62, 65)
+            rejected(elf.needed_libraries(b, l), LimitExceeded)
+            sh(mut b, w, le, 1, 1, elf.SHT_STRTAB, 1120, 64, 0, 0)
+            rejected(elf.needed_libraries(b, l), Truncated)
+        }
+    }
+    Ok(())
+}
+
+@test
+fn elf_note_alignment_and_limits() -> Result[(), ()] {
+    for w in [4u64, 8u64] {
+        for le in [true, false] {
+            let mut b = elf_image(w, le, 62)
+            let mut l = object.default_limits()
+            let sections = result.unwrap(elf.parse_sections(b, l))
+            let mut s = sections[9]
+            s.addralign = 8
+            s.size = 24
+            let notes = result.unwrap(elf.parse_notes(b, s, l))
+            check(
+                list.len(notes) == 1
+                    && notes[0].owner == b"GNU"
+                    && notes[0].kind == 3
+                    && notes[0].descriptor == b"abc",
+                "aligned note",
+            )
+            for n in 1u64 .. 24 {
+                s.size = n
+                rejected(elf.parse_notes(b, s, l), Truncated)
+            }
+            s.size = 24
+            l.max_symbols = 0
+            rejected(elf.parse_notes(b, s, l), LimitExceeded)
+            l.max_symbols = 1
+            l.max_string_bytes = 3
+            rejected(elf.parse_notes(b, s, l), LimitExceeded)
+            l.max_string_bytes = 4
+            put(mut b, 1020, 4, 0xffffffff, le)
+            rejected(elf.parse_notes(b, s, l), Truncated)
+            put(mut b, 1016, 4, 0xffffffff, le)
+            rejected(elf.parse_notes(b, s, l), Truncated)
+            s.offset = 0xffffffffffffffff
+            rejected(elf.parse_notes(b, s, l), Overflow)
+        }
+    }
+    Ok(())
+}
+
+@test
+fn elf_multiple_notes() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let mut l = object.default_limits()
+    sh(mut b, 8, true, 9, 0, elf.SHT_NOTE, 1011, 32, 0, 0)
+    list.copy_within(mut b, 1016, 1023, 20)
+    list.fill_slice(mut b, 1011, 12, 0)
+    let sections = result.unwrap(elf.parse_sections(b, l))
+    let notes = result.unwrap(elf.parse_notes(b, sections[9], l))
+    check(
+        list.len(notes) == 2
+            && notes[0].owner == b""
+            && notes[0].descriptor == b""
+            && notes[0].kind == 0
+            && notes[1].owner == b"GNU"
+            && notes[1].descriptor == b"abc"
+            && notes[1].kind == 3,
+        "relative note padding",
+    )
+    check(elf.build_id(b, l) == Ok(Some(b"abc")), "second note")
+    l.max_symbols = 1
+    rejected(elf.build_id(b, l), LimitExceeded)
+    rejected(elf.parse_notes(b, sections[9], l), LimitExceeded)
     Ok(())
 }
 
@@ -286,6 +395,11 @@ fn sectionless_dynamic_and_notes() -> Result[(), ()] {
     put(mut b, 928, 8, 0, true)
     check(elf.needed_libraries(b, l) == Ok(["liba.so"]), "mapped DT_STRTAB")
     check(elf.build_id(b, l) == Ok(Some(b"abc")), "PT_NOTE")
+    b[831] = 1
+    rejected(elf.needed_libraries(b, l), BadStringTable)
+    b[831] = 0
+    put(mut b, 904, 8, 0x400441, true)
+    rejected(elf.needed_libraries(b, l), InvalidOffset)
     put(mut b, 904, 8, 0x400480, true)
     rejected(elf.needed_libraries(b, l), InvalidOffset)
     Ok(())
