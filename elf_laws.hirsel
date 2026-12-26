@@ -217,6 +217,24 @@ fn elf_bad_tables() -> Result[(), ()] {
 }
 
 @test
+fn dynamic_strings_are_checked_on_first_use() -> Result[(), ()] {
+    let mut b = elf_image(8, true, 62)
+    let l = object.default_limits()
+    let sections = result.unwrap(elf.parse_sections(b, l))
+    let dynamic = sections[6]
+    b[831] = 1
+    b[880] = 5
+    b[896] = 0
+    let entries = result.unwrap(elf.parse_dynamic(b, dynamic, l))
+    check(list.len(entries) == 1 && entries[0].name == None(), "unused string table")
+    for tag in [1u8, 14u8, 15u8, 29u8] {
+        b[896] = tag
+        rejected(elf.parse_dynamic(b, dynamic, l), BadStringTable)
+    }
+    Ok(())
+}
+
+@test
 fn elf_limits() -> Result[(), ()] {
     let b = elf_image(8, true, 62)
     let mut l = object.default_limits()

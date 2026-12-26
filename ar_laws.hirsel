@@ -88,6 +88,29 @@ fn ar_round_trip() -> Result[(), ()] {
 }
 
 @test
+fn ar_decimal_fields() -> Result[(), ()] {
+    let mut files: List[ar.Input] = list.new()
+    for size in [0u64, 9u64, 10u64, 99u64, 100u64, 999u64, 1000u64] {
+        list.push(mut files, ar.Input(name: "0123456789abcdef", data: blank(size)))
+    }
+    let b = result.unwrap(ar.write(files))
+    let mut p = 8 + 60 + 7 * 18u64
+    for i in 0u64 .. list.len(files) {
+        let size = list.len(files[i].data)
+        let label = "/\(i * 18) "
+        let length = "\(size) "
+        check(list.slice(b, p, p + string.byte_len(label)) == string.as_bytes(label), "GNU offset")
+        check(
+            list.slice(b, p + 48, p + 48 + string.byte_len(length)) == string.as_bytes(length),
+            "decimal member size",
+        )
+        p += 60 + size + size % 2
+    }
+    check(p == list.len(b), "padded archive length")
+    Ok(())
+}
+
+@test
 fn ar_bsd_extended() -> Result[(), ()] {
     let mut b: Bytes = b"!<arch>\n#1/20           1487552916  501   20    100644  23        `\n"
     list.append(mut b, b"with a long name.o\x00\x00abc\n")

@@ -108,7 +108,7 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
     let e = h.endian
     let mut image = Image(
         header: h,
-        commands: list.new(),
+        commands: list.with_capacity(order.min(h.ncmds, 1024)),
         segments: list.new(),
         dylibs: list.new(),
         paths: list.new(),

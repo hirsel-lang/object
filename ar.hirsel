@@ -237,21 +237,31 @@ fn long_name(name: Bytes) -> bool {
     list.len(name) > 15 || option.is_some(list.find_byte(name, 0, list.len(name), 47))
 }
 
-fn header(mut out: Bytes, name: Bytes, size: u64) -> Result[(), object.Error] {
-    if size > 9999999999 || list.len(name) > 16 {
+fn member_end(at: u64, size: u64) -> Result[u64, object.Error] {
+    if size > 9999999999 {
         return Error(Overflow)
     }
+    let Some(end) = int.checked_add(at, 60 + size + size % 2) else {
+        return Error(Overflow)
+    }
+    Ok(end)
+}
+
+fn decimal(mut out: Bytes, at: u64, value: u64) {
+    let mut digits: Inline[u8, 64] = [0; 64]
+    let start = int.radix_digits(value, 10, mut digits)
+    for i in start .. 64u64 {
+        out[at + (i - start)] = digits[i]
+    }
+}
+
+fn header(mut out: Bytes, size: u64) -> u64 {
     let p = list.len(out)
     list.fill(mut out, 60, 32)
-    list.copy_from_slice(mut out, p, name)
-    if name != b"//" {
-        list.copy_from_slice(mut out, p + 16, b"0           0     0     644")
-    }
-    let length = "\(size)"
-    list.copy_from_slice(mut out, p + 48, string.as_bytes(length))
+    decimal(mut out, p + 48, size)
     out[p + 58] = 96
     out[p + 59] = 10
-    Ok(())
+    p
 }
 
 fn append_body(mut out: Bytes, data: Bytes) {
@@ -263,7 +273,9 @@ fn append_body(mut out: Bytes, data: Bytes) {
 
 /// Deterministic GNU archive in input order. Ownership and timestamps are zero.
 pub fn write(members: List[Input]) -> Result[Bytes, object.Error] {
-    let mut names: Bytes = list.new()
+    let mut long: List[bool] = list.with_capacity(list.len(members))
+    let mut names = 0u64
+    let mut extent: Result[u64, object.Error] = Ok(8)
     for member in members {
         let name = string.as_bytes(member.name)
         let n = list.len(name)
@@ -273,33 +285,47 @@ pub fn write(members: List[Input]) -> Result[Bytes, object.Error] {
             || option.is_some(list.find_byte(name, 0, n, 10)) {
             return Error(BadStringTable)
         }
-        if long_name(name) {
-            if n > 9999999997 || list.len(names) > 9999999997 - n {
+        let extended = long_name(name)
+        list.push(mut long, extended)
+        if extended {
+            if n > 9999999997 || names > 9999999997 - n {
                 return Error(Overflow)
             }
-            list.append(mut names, name)
-            list.append(mut names, b"/\n")
+            names += n + 2
+        }
+        if let Ok(at) = extent {
+            extent = member_end(at, list.len(member.data))
         }
     }
-    let mut out: Bytes = b"!<arch>\n"
-    if list.len(names) != 0 {
-        if list.len(names) % 2 == 1 {
-            list.push(mut names, 10)
-        }
-        header(mut out, b"//", list.len(names))?
-        append_body(mut out, names)
+    let mut total = extent?
+    let table_size = names + names % 2
+    if table_size != 0 {
+        total = member_end(total, table_size)?
+    }
+    let mut out: Bytes = list.with_capacity(total)
+    list.append(mut out, b"!<arch>\n")
+    let names_start = list.len(out) + 60
+    if table_size != 0 {
+        let p = header(mut out, table_size)
+        list.copy_from_slice(mut out, p, b"//")
+        list.fill(mut out, table_size, b'\n')
     }
     let mut offset = 0u64
-    for member in members {
+    for i in 0u64 .. list.len(members) {
+        let member = members[i]
         let name = string.as_bytes(member.name)
-        let label = if long_name(name) {
-            let reference = "/\(offset)"
+        let p = header(mut out, list.len(member.data))
+        if long[i] {
+            out[p] = b'/'
+            decimal(mut out, p + 1, offset)
+            list.copy_from_slice(mut out, names_start + offset, name)
+            out[names_start + offset + list.len(name)] = b'/'
             offset += list.len(name) + 2
-            take reference
         } else {
-            "\(member.name)/"
+            list.copy_from_slice(mut out, p, name)
+            out[p + list.len(name)] = b'/'
         }
-        header(mut out, string.as_bytes(label), list.len(member.data))?
+        list.copy_from_slice(mut out, p + 16, b"0           0     0     644")
         append_body(mut out, member.data)
     }
     Ok(take out)

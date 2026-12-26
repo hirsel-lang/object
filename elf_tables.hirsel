@@ -197,7 +197,8 @@ pub fn parse_dynamic(
     let count = entries(b, s, 2 * w, limits)?
     let strtab = section(b, h, s.link)?
     let mut left = limits.max_string_bytes
-    let mut out: List[DynamicEntry] = list.new()
+    let mut out: List[DynamicEntry] = list.with_capacity(order.min(count, 1024))
+    let mut validated = false
     for i in 0u64 .. count {
         let p = s.offset + i * 2 * w
         let tag = field(b, p, h.endian, h.is_64)
@@ -207,7 +208,10 @@ pub fn parse_dynamic(
         let value = field(b, p + w, h.endian, h.is_64)
         let mut name: Option[String] = None()
         if tag == DT_NEEDED || tag == DT_SONAME || tag == DT_RPATH || tag == DT_RUNPATH {
-            validate_strings(b, strtab, limits)?
+            if !validated {
+                validate_strings(b, strtab, limits)?
+                validated = true
+            }
             name = Some(text(b, strtab, value, mut left)?)
         }
         list.push(mut out, DynamicEntry(tag: tag, value: value, name: take name))

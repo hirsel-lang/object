@@ -214,7 +214,7 @@ pub fn parse_sections(
     limits: object.Limits,
 ) -> Result[List[SectionHeader], object.Error] {
     let h = parse_header(b, limits)?
-    let mut out: List[SectionHeader] = list.new()
+    let mut out: List[SectionHeader] = list.with_capacity(order.min(h.shnum, 1024))
     for i in 0u64 .. h.shnum {
         let s = section(b, h, i)?
         if i != 0 && i == h.shstrndx {
@@ -228,7 +228,7 @@ pub fn parse_sections(
 
 // The gABI forbids two sections from sharing a file byte.
 fn disjoint(sections: List[SectionHeader]) -> Result[(), object.Error] {
-    let mut spans: List[(u64, u64)] = list.new()
+    let mut spans: List[(u64, u64)] = list.with_capacity(order.min(list.len(sections), 1024))
     for s in sections {
         if s.kind != SHT_NOBITS && s.kind != SHT_NULL && s.size != 0 {
             list.push(mut spans, (s.offset, s.size))
