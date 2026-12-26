@@ -349,3 +349,47 @@ fn fixed_names_and_string_tables_obey_byte_limits() {
         assert(result.unwrap(macho.parse_segments(b, limits))[0].name == name)
     }
 }
+
+@test
+fn mach_find_validates_past_the_first_match() {
+    for le in [true, false] {
+        let mut b = blank(356)
+        put(mut b, 0, 4, 0xfeedfacf, le)
+        put(mut b, 16, 4, 1, le)
+        put(mut b, 20, 4, 312, le)
+        command(mut b, 32, macho.LC_SEGMENT_64, 312, le)
+        put(mut b, 80, 8, 356, le)
+        put(mut b, 96, 4, 3, le)
+        for i in 0u64 .. 3 {
+            let q = 104 + i * 80
+            list.copy_from_slice(mut b, q, b"__text")
+            list.copy_from_slice(mut b, q + 16, b"__TEXT")
+            put(mut b, q + 32, 8, 100 + i, le)
+            put(mut b, q + 40, 8, 4, le)
+            put(mut b, q + 48, 4, 344 + 4 * i, le)
+        }
+        let mut l = object.default_limits()
+        l.max_string_bytes = 36
+        let Some(s) = result.unwrap(macho.find_section(b, "__TEXT", "__text", l)) else {
+            fail("missing first section")
+        }
+        assert(s.addr == 100 && s.offset == 344 && s.size == 4)
+        assert(option.is_none(result.unwrap(macho.find_section(b, "__DATA", "__text", l))))
+        l.max_string_bytes = 35
+        rejected(macho.find_section(b, "__TEXT", "__text", l), LimitExceeded)
+        l.max_string_bytes = 36
+        for offset in 344u64 .. 352 {
+            put(mut b, 312, 4, offset, le)
+            rejected(macho.find_section(b, "__TEXT", "__text", l), InvalidOffset)
+            rejected(macho.inspect(b, l), InvalidOffset)
+        }
+        b[264] = 0xff
+        rejected(macho.find_section(b, "__TEXT", "__text", l), BadStringTable)
+        let mut mixed = mach(le)
+        put(mut mixed, 420, 4, 88, le)
+        rejected(
+            macho.find_section(mixed, "__TEXT", "__text", object.default_limits()),
+            CorruptHeader,
+        )
+    }
+}

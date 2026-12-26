@@ -259,10 +259,11 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     if list.len(b) < 4 {
         return Error(Truncated)
     }
-    if object.sniff(b) == MachO32 {
+    let kind = object.sniff(b)
+    if kind == MachO32 {
         return Error(UnsupportedClass)
     }
-    if object.sniff(b) != MachO64 {
+    if kind != MachO64 {
         return Error(BadMagic)
     }
     if list.len(b) < 32 {
@@ -281,7 +282,9 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     if size % 8 != 0 || n > size / 8 {
         return Error(CorruptHeader)
     }
-    let _ = object.extent(b, 32, size, 1)?
+    if size > list.len(b) - 32 {
+        return Error(Truncated)
+    }
     Ok(Header(
         endian: e,
         cpu_type: word(b, 4, e),
@@ -294,7 +297,7 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     ))
 }
 
-fn fixed(b: Bytes, p: u64, mut left: u64) -> Result[String, object.Error] {
+fn fixed(b: Bytes, p: u64, mut left: u64) -> Result[View[String], object.Error] in b noalloc {
     let end = match list.find_byte(b, p, p + 16, 0) {
         Some(z) => z,
         None() => p + 16,
@@ -304,7 +307,7 @@ fn fixed(b: Bytes, p: u64, mut left: u64) -> Result[String, object.Error] {
     }
     left -= end - p
     match string.view_utf8(list.slice(b, p, end)) {
-        Some(text) => Ok(clone(text)),
+        Some(text) => Ok(text),
         None => Error(BadStringTable),
     }
 }
@@ -321,23 +324,35 @@ pub fn section_data(b: Bytes, s: Section64) -> Result[Bytes, object.Error] {
     object.data(b, s.offset, s.size)
 }
 
+type SectionScan {
+    sections_left: u64,
+    strings_left: u64,
+    spans: List[(u64, u64)],
+    run_start: u64,
+    run_end: u64,
+    found: Option[Section64],
+    collect: bool,
+}
+
 fn segment(
     b: Bytes,
     h: Header,
     c: LoadCommand,
-    mut sections_left: u64,
-    mut left: u64,
-) -> Result[Segment64, object.Error] {
+    mut scan: SectionScan,
+    mut segments: List[Segment64],
+    seg: String,
+    sect: String,
+) -> Result[(), object.Error] {
     if c.cmdsize < 72 {
         return Error(CorruptHeader)
     }
     let p = c.offset
     let e = h.endian
     let n = word(b, p + 64, e)
-    if n > sections_left {
+    if n > scan.sections_left {
         return Error(LimitExceeded)
     }
-    sections_left -= n
+    scan.sections_left -= n
     if 72 + 80 * n != c.cmdsize {
         return Error(CorruptHeader)
     }
@@ -346,7 +361,11 @@ fn segment(
     let end = object.extent(b, fileoff, filesize, 1)?
     // A dSYM keeps the sizes of code and data that only its image holds.
     let elsewhere = h.file_type == MH_DSYM && filesize == 0
-    let mut sections: List[Section64] = list.new()
+    let mut sections: List[Section64] = if scan.collect && n != 0 {
+        list.with_capacity(order.min(n, 1024))
+    } else {
+        list.new()
+    }
     for i in 0u64 .. n {
         let q = p + 72 + 80 * i
         let offset = word(b, q + 48, e)
@@ -357,39 +376,60 @@ fn segment(
             if offset < fileoff || stop > end || offset < 32 + h.sizeofcmds {
                 return Error(InvalidOffset)
             }
+            if offset != scan.run_end {
+                if scan.run_end != 0 {
+                    list.push(mut scan.spans, (scan.run_start, scan.run_end - scan.run_start))
+                }
+                scan.run_start = offset
+            }
+            scan.run_end = stop
         }
         let reloff = word(b, q + 56, e)
         let nreloc = word(b, q + 60, e)
         if nreloc != 0 {
             let _ = object.extent(b, reloff, nreloc, 8)?
         }
+        let sectname = fixed(b, q, mut scan.strings_left)?
+        let segname = fixed(b, q + 16, mut scan.strings_left)?
+        if !scan.collect && (option.is_some(scan.found) || segname != seg || sectname != sect) {
+            continue
+        }
+        let section = Section64(
+            sectname: clone(sectname),
+            segname: clone(segname),
+            addr: wide(b, q + 32, e),
+            size: size,
+            offset: offset,
+            align: word(b, q + 52, e),
+            reloff: reloff,
+            nreloc: nreloc,
+            flags: flags,
+            reserved1: word(b, q + 68, e),
+            reserved2: word(b, q + 72, e),
+            reserved3: word(b, q + 76, e),
+        )
+        if scan.collect {
+            list.push(mut sections, take section)
+        } else {
+            scan.found = Some(take section)
+        }
+    }
+    let name = fixed(b, p + 8, mut scan.strings_left)?
+    if scan.collect {
         list.push(
-            mut sections,
-            Section64(
-                sectname: fixed(b, q, mut left)?,
-                segname: fixed(b, q + 16, mut left)?,
-                addr: wide(b, q + 32, e),
-                size: size,
-                offset: offset,
-                align: word(b, q + 52, e),
-                reloff: reloff,
-                nreloc: nreloc,
-                flags: flags,
-                reserved1: word(b, q + 68, e),
-                reserved2: word(b, q + 72, e),
-                reserved3: word(b, q + 76, e),
+            mut segments,
+            Segment64(
+                name: clone(name),
+                vmaddr: wide(b, p + 24, e),
+                vmsize: wide(b, p + 32, e),
+                fileoff: fileoff,
+                filesize: filesize,
+                maxprot: word(b, p + 56, e),
+                initprot: word(b, p + 60, e),
+                flags: word(b, p + 68, e),
+                sections: take sections,
             ),
         )
     }
-    Ok(Segment64(
-        name: fixed(b, p + 8, mut left)?,
-        vmaddr: wide(b, p + 24, e),
-        vmsize: wide(b, p + 32, e),
-        fileoff: fileoff,
-        filesize: filesize,
-        maxprot: word(b, p + 56, e),
-        initprot: word(b, p + 60, e),
-        flags: word(b, p + 68, e),
-        sections: take sections,
-    ))
+    Ok(())
 }

@@ -105,10 +105,19 @@ fn dynamic_table(
 /// Walk the load-command region exactly once. Unknown commands remain in commands.
 pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
     let h = parse_header(b, limits)?
-    let e = h.endian
-    let mut image = Image(
+    let mut image = empty_image(h, h.ncmds)
+    if h.sizeofcmds == 0 {
+        return Ok(take image)
+    }
+    let mut scan = section_scan(limits, true)
+    scan_commands(b, limits, mut image, mut scan, "", "")?
+    Ok(take image)
+}
+
+fn empty_image(h: Header, commands: u64) -> Image {
+    Image(
         header: h,
-        commands: list.with_capacity(order.min(h.ncmds, 1024)),
+        commands: list.with_capacity(order.min(commands, 1024)),
         segments: list.new(),
         dylibs: list.new(),
         paths: list.new(),
@@ -117,10 +126,33 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
         symtab: None(),
         dysymtab: None(),
     )
+}
+
+fn section_scan(limits: object.Limits, collect: bool) -> SectionScan {
+    SectionScan(
+        sections_left: limits.max_sections,
+        strings_left: limits.max_string_bytes,
+        spans: list.new(),
+        run_start: 0,
+        run_end: 0,
+        found: None(),
+        collect: collect,
+    )
+}
+
+fn scan_commands(
+    b: Bytes,
+    limits: object.Limits,
+    mut image: Image,
+    mut scan: SectionScan,
+    seg: String,
+    sect: String,
+) -> Result[(), object.Error] {
+    let h = image.header
+    let e = h.endian
+    let mut segments_left = limits.max_segments
     let mut p = 32u64
     let end = p + h.sizeofcmds
-    let mut left = limits.max_string_bytes
-    let mut sections_left = limits.max_sections
     let mut tools_left = limits.max_load_commands
     for _ in 0u64 .. h.ncmds {
         if end - p < 8 {
@@ -132,12 +164,15 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
             return Error(CorruptHeader)
         }
         let c = LoadCommand(cmd: cmd, cmdsize: size, offset: p)
-        list.push(mut image.commands, c)
+        if scan.collect {
+            list.push(mut image.commands, c)
+        }
         if cmd == LC_SEGMENT_64 {
-            if list.len(image.segments) >= limits.max_segments {
+            if segments_left == 0 {
                 return Error(LimitExceeded)
             }
-            list.push(mut image.segments, segment(b, h, c, mut sections_left, mut left)?)
+            segments_left -= 1
+            segment(b, h, c, mut scan, mut image.segments, seg, sect)?
         } else if cmd == LC_UUID {
             if size != 24 || option.is_some(image.id) {
                 return Error(CorruptHeader)
@@ -158,20 +193,22 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
             if at < minimum || at >= size {
                 return Error(InvalidOffset)
             }
-            let name = object.cstring(b, p + at, p + size, mut left)?
-            if cmd == LC_RPATH {
-                list.push(mut image.paths, take name)
-            } else {
-                list.push(
-                    mut image.dylibs,
-                    DylibCommand(
-                        cmd: cmd,
-                        name: take name,
-                        timestamp: word(b, p + 12, e),
-                        current_version: word(b, p + 16, e),
-                        compatibility_version: word(b, p + 20, e),
-                    ),
-                )
+            let name = object.cstring_view(b, p + at, p + size, mut scan.strings_left)?
+            if scan.collect {
+                if cmd == LC_RPATH {
+                    list.push(mut image.paths, clone(name))
+                } else {
+                    list.push(
+                        mut image.dylibs,
+                        DylibCommand(
+                            cmd: cmd,
+                            name: clone(name),
+                            timestamp: word(b, p + 12, e),
+                            current_version: word(b, p + 16, e),
+                            compatibility_version: word(b, p + 20, e),
+                        ),
+                    )
+                }
             }
         } else if cmd == LC_SYMTAB {
             if size != 24 || option.is_some(image.symtab) {
@@ -192,16 +229,11 @@ pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
     if p != end {
         return Error(CorruptHeader)
     }
-    let mut spans: List[(u64, u64)] = list.new()
-    for part in image.segments {
-        for s in part.sections {
-            if !virtual_only(s.flags) && s.size != 0 && s.offset != 0 {
-                list.push(mut spans, (s.offset, s.size))
-            }
-        }
+    if list.len(scan.spans) != 0 {
+        list.push(mut scan.spans, (scan.run_start, scan.run_end - scan.run_start))
+        object.disjoint(replace(mut scan.spans, list.new()))?
     }
-    object.disjoint(take spans)?
-    Ok(take image)
+    Ok(())
 }
 
 pub fn parse_load_commands(
@@ -223,15 +255,14 @@ pub fn find_section(
     sect: String,
     limits: object.Limits,
 ) -> Result[Option[Section64], object.Error] {
-    let segments = parse_segments(b, limits)?
-    for part in segments {
-        for s in part.sections {
-            if s.segname == seg && s.sectname == sect {
-                return Ok(Some(clone(s)))
-            }
-        }
+    let h = parse_header(b, limits)?
+    if h.sizeofcmds == 0 {
+        return Ok(None())
     }
-    Ok(None())
+    let mut image = empty_image(h, 0)
+    let mut scan = section_scan(limits, false)
+    scan_commands(b, limits, mut image, mut scan, seg, sect)?
+    Ok(replace(mut scan.found, None()))
 }
 
 pub fn dylib_imports(b: Bytes, limits: object.Limits) -> Result[List[DylibCommand], object.Error] {
