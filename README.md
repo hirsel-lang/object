@@ -1,14 +1,14 @@
 # Object
 
-`hirsel.ai/object@1` inspects ELF, Mach-O and Unix archives from an immutable
-`Bytes` input. It uses only `std@1` and needs no grants. It also writes
-deterministic GNU archives. The minimum Hirsel version is 0.5.0.
+`hirsel.ai/object@1` inspects ELF and Mach-O from immutable `Bytes` and
+recognizes Unix archives through `hirsel.ai/archive@1`. It needs no grants.
+The minimum Hirsel version is 0.6.0.
 
 ## Read an object
 
 Bind the package with `hirsel add hirsel.ai/object@1 --as obj`. The top-level
-module is available as `obj`. Other modules are `obj.elf`, `obj.macho` and
-`obj.ar`. The API descriptions below use module names.
+module is available as `obj`. Other modules are `obj.elf` and `obj.macho`.
+The API descriptions below use module names.
 
 `object.sniff(input)` recognizes a prefix. It returns `Unknown` for ambiguous
 or incomplete signatures. Pass the complete file to a parser to validate the
@@ -71,34 +71,18 @@ Exclude `LC_ID_DYLIB` when listing dependencies. Use
 
 ### Unix archives
 
-`ar.parse(input, limits)` lists ordinary members in order, preserving
-duplicates. `ar.parse_all` also exposes the raw GNU name table, GNU 32-bit and
-64-bit symbol tables and BSD symbol indexes. GNU long names and BSD inline
-names are resolved. Odd bodies require a newline pad. GNU thin references
-have `data_offset == 0` and preserve the declared external size.
-`member_data(input, member)` returns `InvalidOffset` for external data.
-`find_member(members, name)` returns the first matching member.
-Debian package members are returned as stored, including compressed tar data.
-
-```hirsel
-fn archive() -> Result[Bytes, obj.Error] {
-    let files: List[obj.ar.Input] = [
-        obj.ar.Input(name: "short.o", data: b"one"),
-        obj.ar.Input(name: "a longer member name.o", data: b"two"),
-    ]
-    obj.ar.write(files)
-}
-```
-
-The writer preserves order, zeros ownership and timestamps, sets mode 0644
-and emits a GNU name table as needed. It rejects empty names, embedded NUL
-or newline, and reserved BSD index names. It does not generate a linker index.
+When `obj.sniff(input)` returns `Ar`, use the
+[archive package](https://github.com/hirsel-lang/archive) directly.
+`archive.ar.directory(input, caps, name_bytes)` lists file spans, GNU tables,
+BSD indexes and external references. Pass a file span to
+`archive.ar.member_data(input, span)` and inspect the borrowed bytes with
+`obj.sniff`. Thin members have no inline data.
 
 ## Bounds
 
 Each call uses the supplied `object.Limits`. Defaults allow 131072 sections,
 65536 segments or fat slices, 1048576 symbols or other table records,
-16384 load commands, 65536 physical archive members and 16 MiB of string
+16384 load commands and 16 MiB of string
 data. Symbol limits also apply to relocations, dynamic entries and notes.
 String limits bound string tables and cumulative decoded names within each
 walk. Lower them for smaller workloads. Input and returned binary payloads
@@ -116,8 +100,7 @@ hirsel pack . -o /tmp/object-1.0.0.hpkg
 
 The laws construct little- and big-endian records and corrupt individual
 fields. Additional fixtures in `fixtures.hirsel` were generated on x86-64
-Linux from the following inputs. The writer law compares its output byte
-for byte with `example.a`.
+Linux from the following inputs.
 
 ```sh
 printf '.text\n.globl sample\nsample:\n.byte 42\n' | as -o sample.o

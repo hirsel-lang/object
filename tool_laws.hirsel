@@ -419,13 +419,13 @@ fn read_any(b: Bytes) -> bool {
 }
 
 fn read_archive(b: Bytes) {
-    let limits = object.default_limits()
-    let thin = list.len(b) >= 8 && list.slice(b, 0, 8) == b"!<thin>\n"
-    let _ = ar.parse(b, limits)
-    if let Ok(members) = ar.parse_all(b, limits) {
+    let mut caps = archive.limits.defaults()
+    caps.entries = 65536
+    if let Ok(members) = archive.ar.directory(b, caps, object.default_limits().max_string_bytes) {
         for m in members {
-            if result.is_err(ar.member_data(b, m)) && !thin {
-                fail("a listed archive member has unreadable data")
+            let readable = result.is_ok(archive.ar.member_data(b, m))
+            if readable == (m.kind == External) {
+                fail("archive data access disagrees with member storage")
             }
         }
     }
@@ -619,11 +619,14 @@ fn many_fat(n: u64) -> Bytes {
 }
 
 fn many_archive(n: u64) -> Bytes {
-    let mut members: List[ar.Input] = list.new()
+    let mut members: List[archive.ar.Member] = list.new()
     for i in 0u64 .. n {
-        list.push(mut members, ar.Input(name: "a-long-member-name-\(i).o", data: b"odd"))
+        list.push(
+            mut members,
+            archive.ar.file(clone(string.as_bytes("a-long-member-name-\(i).o")), b"odd"),
+        )
     }
-    result.unwrap(ar.write(members))
+    result.unwrap(archive.ar.write(members, Gnu, archive.limits.defaults()))
 }
 
 fn opens(b: Bytes) -> bool {
@@ -631,7 +634,8 @@ fn opens(b: Bytes) -> bool {
     match object.sniff(b) {
         MachO64 => read_macho(b) && result.is_ok(macho.parse_symbols(b, limits)),
         MachOFat32 => result.is_ok(macho.parse_fat(b, limits)),
-        Ar => result.is_ok(ar.parse_all(b, limits)),
+        Ar => result
+            .is_ok(archive.ar.directory(b, archive.limits.defaults(), limits.max_string_bytes)),
         _ => {
             let read = read_elf(b)
             let sections = result.unwrap(elf.parse_sections(b, limits))

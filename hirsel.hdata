@@ -1,8 +1,8 @@
 pkg_v1.Package(
     name: "hirsel.ai/object",
     version: "1.0.0",
-    min_hirsel: "0.5.0",
-    description: Some("Bounded ELF, Mach-O, and Unix archive inspection and deterministic ar writing."),
+    min_hirsel: "0.6.0",
+    description: Some("Bounded ELF and Mach-O inspection with Unix archive detection."),
     topics: Some(["object", "elf", "macho", "ar", "formats"]),
     charge: ChargeV1,
     sources: [
@@ -12,15 +12,28 @@ pkg_v1.Package(
         ("elf_tables.hirsel", "elf"),
         ("macho.hirsel", "macho"),
         ("macho_commands.hirsel", "macho"),
-        ("ar.hirsel", "ar"),
     ],
-    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    dependencies: [
+        (
+            "archive",
+            Published(
+                package: "hirsel.ai/archive",
+                major: 1,
+                root: "sha256:3c1bf3f44c58ab2c683fccee45b7a25455955a9e64b61a5eaf1cb5e55f53d231",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/archive",
+                    rev: "1eb1bdf0b2da05d53be991622cce0b723e458f18",
+                ),
+                authority: [],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
     tests: Some(Tests(
         sources: [
             ("laws.hirsel", "laws"),
             ("elf_laws.hirsel", "laws"),
             ("macho_laws.hirsel", "laws"),
-            ("ar_laws.hirsel", "laws"),
             ("fixtures.hirsel", "laws"),
             ("go_debug_laws.hirsel", "laws"),
             ("go_debug_tables.hirsel", "laws"),

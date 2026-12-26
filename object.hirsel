@@ -20,7 +20,6 @@ pub type Limits {
     max_segments: u64,
     max_symbols: u64,
     max_load_commands: u64,
-    max_archive_members: u64,
     max_string_bytes: u64,
 }
 
@@ -30,7 +29,6 @@ pub fn default_limits() -> Limits {
         max_segments: 65536,
         max_symbols: 1048576,
         max_load_commands: 16384,
-        max_archive_members: 65536,
         max_string_bytes: 16777216,
     )
 }
@@ -61,11 +59,8 @@ pub fn sniff(input: Bytes) -> Kind {
     if magic == 0xcafebabf || magic == 0xbfbafeca {
         return MachOFat64
     }
-    if list.len(input) >= 8 {
-        let prefix = list.slice(input, 0, 8)
-        if prefix == b"!<arch>\n" || prefix == b"!<thin>\n" {
-            return Ar
-        }
+    if archive.ar.recognizes(input) {
+        return Ar
     }
     Unknown
 }

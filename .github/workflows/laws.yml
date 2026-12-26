@@ -20,17 +20,8 @@ jobs:
       seed-sha256: 57c1cc629cdcaf8cb7afcf2c9d92f0f6905f33e3d1feff682e928c16ae15750b
       # Tests run in fresh directories, so the suite reads its corpus through a bound fixture.
       tests: . --grant Fs --fixture suite=suite
-      floors: '{". --grant Fs --fixture suite=suite": 33}'
+      floors: '{". --grant Fs --fixture suite=suite": 31}'
       required: |-
-        hirsel.ai/object@1/laws/ar_bad_headers
-        hirsel.ai/object@1/laws/ar_bad_names
-        hirsel.ai/object@1/laws/ar_bsd_extended
-        hirsel.ai/object@1/laws/ar_debian_container
-        hirsel.ai/object@1/laws/ar_gnu_wire
-        hirsel.ai/object@1/laws/ar_indexes
-        hirsel.ai/object@1/laws/ar_limits
-        hirsel.ai/object@1/laws/ar_round_trip
-        hirsel.ai/object@1/laws/ar_thin_references
         hirsel.ai/object@1/laws/assembled_object
         hirsel.ai/object@1/laws/clang_arm64_object
         hirsel.ai/object@1/laws/damaged_files
