@@ -78,6 +78,16 @@ fn field(b: Bytes, p: u64, e: object.Endian, big: bool) -> u64 {
     }
 }
 
+fn half_le(b: Bytes, p: u64) -> u64 {
+    let n: u16 = list.word_le(b, p)
+    int.widen(n)
+}
+
+fn word_le(b: Bytes, p: u64) -> u64 {
+    let n: u32 = list.word_le(b, p)
+    int.widen(n)
+}
+
 fn width(h: Header) -> u64 {
     if h.is_64 {
         8
@@ -90,7 +100,8 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     if list.len(b) < 6 {
         return Error(Truncated)
     }
-    if list.slice(b, 0, 4) != b"\x7fELF" {
+    let magic: u32 = list.word_be(b, 0)
+    if magic != 0x7f454c46 {
         return Error(BadMagic)
     }
     if b[4] != 1 && b[4] != 2 {
@@ -186,6 +197,27 @@ fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
         return Error(InvalidIndex)
     }
     let p = h.shoff + h.shentsize * i
+    if h.is_64 && h.endian == Little {
+        let kind = word_le(b, p + 4)
+        let offset: u64 = list.word_le(b, p + 24)
+        let size: u64 = list.word_le(b, p + 32)
+        if kind != SHT_NOBITS && kind != SHT_NULL {
+            let _ = object.extent(b, offset, size, 1)?
+        }
+        return Ok(SectionHeader(
+            index: i,
+            name_offset: word_le(b, p),
+            kind: kind,
+            flags: list.word_le(b, p + 8),
+            addr: list.word_le(b, p + 16),
+            offset: offset,
+            size: size,
+            link: word_le(b, p + 40),
+            info: word_le(b, p + 44),
+            addralign: list.word_le(b, p + 48),
+            entsize: list.word_le(b, p + 56),
+        ))
+    }
     let e = h.endian
     let w = width(h)
     let kind = word(b, p + 4, e)
@@ -215,14 +247,25 @@ pub fn parse_sections(
 ) -> Result[List[SectionHeader], object.Error] {
     let h = parse_header(b, limits)?
     let mut out: List[SectionHeader] = list.with_capacity(order.min(h.shnum, 1024))
+    let mut ordered = true
+    let mut prev_end = 0u64
     for i in 0u64 .. h.shnum {
         let s = section(b, h, i)?
         if i != 0 && i == h.shstrndx {
             validate_strings(b, s, limits)?
         }
+        if ordered && s.kind != SHT_NOBITS && s.kind != SHT_NULL && s.size != 0 {
+            if s.offset < prev_end {
+                ordered = false
+            } else {
+                prev_end = s.offset + s.size
+            }
+        }
         list.push(mut out, s)
     }
-    disjoint(out)?
+    if !ordered {
+        disjoint(out)?
+    }
     Ok(take out)
 }
 
@@ -242,7 +285,36 @@ pub fn parse_segments(
     limits: object.Limits,
 ) -> Result[List[ProgramHeader], object.Error] {
     let h = parse_header(b, limits)?
-    let mut out: List[ProgramHeader] = list.new()
+    let mut out: List[ProgramHeader] = list.with_capacity(order.min(h.phnum, 1024))
+    if h.is_64 && h.endian == Little {
+        for i in 0u64 .. h.phnum {
+            let p = h.phoff + i * h.phentsize
+            let kind = word_le(b, p)
+            let offset: u64 = list.word_le(b, p + 8)
+            let filesz: u64 = list.word_le(b, p + 32)
+            let memsz: u64 = list.word_le(b, p + 40)
+            if kind != PT_NULL {
+                let _ = object.extent(b, offset, filesz, 1)?
+            }
+            if kind == PT_LOAD && filesz > memsz {
+                return Error(CorruptHeader)
+            }
+            list.push(
+                mut out,
+                ProgramHeader(
+                    kind: kind,
+                    flags: word_le(b, p + 4),
+                    offset: offset,
+                    vaddr: list.word_le(b, p + 16),
+                    paddr: list.word_le(b, p + 24),
+                    filesz: filesz,
+                    memsz: memsz,
+                    align: list.word_le(b, p + 48),
+                ),
+            )
+        }
+        return Ok(take out)
+    }
     let w = width(h)
     let e = h.endian
     for i in 0u64 .. h.phnum {
@@ -337,10 +409,32 @@ pub fn find_section(
     let names = section(b, h, h.shstrndx)?
     validate_strings(b, names, limits)?
     let mut left = limits.max_string_bytes
+    let str_start = names.offset
+    let str_end = str_start + names.size
+    let e = h.endian
+    let w = width(h)
+    let off_delta = 8 + 2 * w
+    let size_delta = 8 + 3 * w
     for i in 1u64 .. h.shnum {
-        let s = section(b, h, i)?
-        if text(b, names, s.name_offset, mut left)? == name {
-            return Ok(Some(s))
+        let p = h.shoff + h.shentsize * i
+        let kind = word(b, p + 4, e)
+        if kind != SHT_NOBITS && kind != SHT_NULL {
+            let offset = field(b, p + off_delta, e, h.is_64)
+            let size = field(b, p + size_delta, e, h.is_64)
+            let _ = object.extent(b, offset, size, 1)?
+        }
+        let name_offset = word(b, p, e)
+        if name_offset == 0 {
+            if name == "" {
+                return Ok(Some(section(b, h, i)?))
+            }
+        } else {
+            if name_offset >= names.size {
+                return Error(BadStringTable)
+            }
+            if object.cstring_view(b, str_start + name_offset, str_end, mut left)? == name {
+                return Ok(Some(section(b, h, i)?))
+            }
         }
     }
     Ok(None())

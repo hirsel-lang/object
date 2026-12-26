@@ -1,3 +1,22 @@
+const WANT_COMMANDS: u64 = 1
+
+const WANT_SEGMENTS: u64 = 2
+
+const WANT_DYLIBS: u64 = 4
+
+const WANT_PATHS: u64 = 8
+
+const WANT_ID: u64 = 16
+
+const WANT_BUILDS: u64 = 32
+
+const WANT_ALL: u64 = 63
+
+fn word_le(b: Bytes, p: u64) -> u64 {
+    let n: u32 = list.word_le(b, p)
+    int.widen(n)
+}
+
 fn dylib(cmd: u64) -> bool {
     cmd == LC_LOAD_DYLIB
         || cmd == LC_ID_DYLIB
@@ -6,17 +25,16 @@ fn dylib(cmd: u64) -> bool {
         || cmd == LC_LOAD_UPWARD_DYLIB
 }
 
-fn build(
+fn validate_build(
     b: Bytes,
     e: object.Endian,
     c: LoadCommand,
     mut tools_left: u64,
-) -> Result[BuildVersion, object.Error] {
+) -> Result[u64, object.Error] {
     if c.cmdsize < 24 {
         return Error(CorruptHeader)
     }
-    let p = c.offset
-    let n = word(b, p + 20, e)
+    let n = word(b, c.offset + 20, e)
     if n > tools_left {
         return Error(LimitExceeded)
     }
@@ -24,7 +42,18 @@ fn build(
     if 24 + n * 8 != c.cmdsize {
         return Error(CorruptHeader)
     }
-    let mut tools: List[BuildTool] = list.new()
+    Ok(n)
+}
+
+fn build(
+    b: Bytes,
+    e: object.Endian,
+    c: LoadCommand,
+    mut tools_left: u64,
+) -> Result[BuildVersion, object.Error] {
+    let n = validate_build(b, e, c, mut tools_left)?
+    let p = c.offset
+    let mut tools: List[BuildTool] = list.with_capacity(n)
     for i in 0u64 .. n {
         list.push(
             mut tools,
@@ -67,6 +96,23 @@ fn symbol_table(
     Ok(t)
 }
 
+fn check_table(
+    b: Bytes,
+    e: object.Endian,
+    p: u64,
+    width: u64,
+    limits: object.Limits,
+) -> Result[(), object.Error] {
+    let n = word(b, p + 4, e)
+    if n > limits.max_symbols {
+        return Error(LimitExceeded)
+    }
+    if n != 0 {
+        let _ = object.extent(b, word(b, p, e), n, width)?
+    }
+    Ok(())
+}
+
 fn dynamic_table(
     b: Bytes,
     e: object.Endian,
@@ -80,16 +126,12 @@ fn dynamic_table(
         }
     }
     // Table of contents, 64-bit modules, references, indirect symbols and relocations.
-    let widths: List[u64] = [8, 56, 4, 4, 8, 8]
-    for i in 0u64 .. 6 {
-        let n = word(b, p + 36 + i * 8, e)
-        if n > limits.max_symbols {
-            return Error(LimitExceeded)
-        }
-        if n != 0 {
-            let _ = object.extent(b, word(b, p + 32 + i * 8, e), n, widths[i])?
-        }
-    }
+    check_table(b, e, p + 32, 8, limits)?
+    check_table(b, e, p + 40, 56, limits)?
+    check_table(b, e, p + 48, 4, limits)?
+    check_table(b, e, p + 56, 4, limits)?
+    check_table(b, e, p + 64, 8, limits)?
+    check_table(b, e, p + 72, 8, limits)?
     Ok(Dysymtab(
         ilocalsym: word(b, p + 8, e),
         nlocalsym: word(b, p + 12, e),
@@ -102,16 +144,44 @@ fn dynamic_table(
     ))
 }
 
-/// Walk the load-command region exactly once. Unknown commands remain in commands.
-pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
+fn scan_with(b: Bytes, limits: object.Limits, want: u64) -> Result[Image, object.Error] {
     let h = parse_header(b, limits)?
-    let mut image = empty_image(h, h.ncmds)
+    let mut image = empty_image(
+        h,
+        if (want & WANT_COMMANDS) != 0 {
+            h.ncmds
+        } else {
+            0
+        },
+    )
     if h.sizeofcmds == 0 {
         return Ok(take image)
     }
-    let mut scan = section_scan(limits, true)
-    scan_commands(b, limits, mut image, mut scan, "", "")?
+    let mut scan = section_scan(limits, (want & WANT_SEGMENTS) != 0)
+    if (want & WANT_SEGMENTS) == 0 {
+        scan
+            .found = Some(Section64(
+            sectname: "",
+            segname: "",
+            addr: 0,
+            size: 0,
+            offset: 0,
+            align: 0,
+            reloff: 0,
+            nreloc: 0,
+            flags: 0,
+            reserved1: 0,
+            reserved2: 0,
+            reserved3: 0,
+        ))
+    }
+    scan_commands(b, limits, mut image, mut scan, want, "", "")?
     Ok(take image)
+}
+
+/// Walk the load-command region exactly once. Unknown commands remain in commands.
+pub fn inspect(b: Bytes, limits: object.Limits) -> Result[Image, object.Error] {
+    scan_with(b, limits, WANT_ALL)
 }
 
 fn empty_image(h: Header, commands: u64) -> Image {
@@ -145,26 +215,37 @@ fn scan_commands(
     limits: object.Limits,
     mut image: Image,
     mut scan: SectionScan,
+    want: u64,
     seg: String,
     sect: String,
 ) -> Result[(), object.Error] {
     let h = image.header
     let e = h.endian
+    let is_le = e == Little
     let mut segments_left = limits.max_segments
     let mut p = 32u64
     let end = p + h.sizeofcmds
     let mut tools_left = limits.max_load_commands
+    let mut has_uuid = false
     for _ in 0u64 .. h.ncmds {
         if end - p < 8 {
             return Error(CorruptHeader)
         }
-        let cmd = word(b, p, e)
-        let size = word(b, p + 4, e)
+        let cmd = if is_le {
+            word_le(b, p)
+        } else {
+            word(b, p, e)
+        }
+        let size = if is_le {
+            word_le(b, p + 4)
+        } else {
+            word(b, p + 4, e)
+        }
         if size < 8 || size % 8 != 0 || size > end - p {
             return Error(CorruptHeader)
         }
         let c = LoadCommand(cmd: cmd, cmdsize: size, offset: p)
-        if scan.collect {
+        if (want & WANT_COMMANDS) != 0 {
             list.push(mut image.commands, c)
         }
         if cmd == LC_SEGMENT_64 {
@@ -174,12 +255,19 @@ fn scan_commands(
             segments_left -= 1
             segment(b, h, c, mut scan, mut image.segments, seg, sect)?
         } else if cmd == LC_UUID {
-            if size != 24 || option.is_some(image.id) {
+            if size != 24 || has_uuid {
                 return Error(CorruptHeader)
             }
-            image.id = Some(Uuid(value: clone(list.slice(b, p + 8, p + 24))))
+            has_uuid = true
+            if (want & WANT_ID) != 0 {
+                image.id = Some(Uuid(value: clone(list.slice(b, p + 8, p + 24))))
+            }
         } else if cmd == LC_BUILD_VERSION {
-            list.push(mut image.builds, build(b, e, c, mut tools_left)?)
+            if (want & WANT_BUILDS) != 0 {
+                list.push(mut image.builds, build(b, e, c, mut tools_left)?)
+            } else {
+                let _ = validate_build(b, e, c, mut tools_left)?
+            }
         } else if cmd == LC_RPATH || dylib(cmd) {
             let minimum: u64 = if cmd == LC_RPATH {
                 12
@@ -189,26 +277,42 @@ fn scan_commands(
             if size < minimum {
                 return Error(CorruptHeader)
             }
-            let at = word(b, p + 8, e)
+            let at = if is_le {
+                word_le(b, p + 8)
+            } else {
+                word(b, p + 8, e)
+            }
             if at < minimum || at >= size {
                 return Error(InvalidOffset)
             }
             let name = object.cstring_view(b, p + at, p + size, mut scan.strings_left)?
-            if scan.collect {
-                if cmd == LC_RPATH {
+            if cmd == LC_RPATH {
+                if (want & WANT_PATHS) != 0 {
                     list.push(mut image.paths, clone(name))
-                } else {
-                    list.push(
-                        mut image.dylibs,
-                        DylibCommand(
-                            cmd: cmd,
-                            name: clone(name),
-                            timestamp: word(b, p + 12, e),
-                            current_version: word(b, p + 16, e),
-                            compatibility_version: word(b, p + 20, e),
-                        ),
-                    )
                 }
+            } else if (want & WANT_DYLIBS) != 0 {
+                list.push(
+                    mut image.dylibs,
+                    DylibCommand(
+                        cmd: cmd,
+                        name: clone(name),
+                        timestamp: if is_le {
+                            word_le(b, p + 12)
+                        } else {
+                            word(b, p + 12, e)
+                        },
+                        current_version: if is_le {
+                            word_le(b, p + 16)
+                        } else {
+                            word(b, p + 16, e)
+                        },
+                        compatibility_version: if is_le {
+                            word_le(b, p + 20)
+                        } else {
+                            word(b, p + 20, e)
+                        },
+                    ),
+                )
             }
         } else if cmd == LC_SYMTAB {
             if size != 24 || option.is_some(image.symtab) {
@@ -240,12 +344,12 @@ pub fn parse_load_commands(
     b: Bytes,
     limits: object.Limits,
 ) -> Result[List[LoadCommand], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_COMMANDS)?
     Ok(replace(mut image.commands, list.new()))
 }
 
 pub fn parse_segments(b: Bytes, limits: object.Limits) -> Result[List[Segment64], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_SEGMENTS)?
     Ok(replace(mut image.segments, list.new()))
 }
 
@@ -261,48 +365,80 @@ pub fn find_section(
     }
     let mut image = empty_image(h, 0)
     let mut scan = section_scan(limits, false)
-    scan_commands(b, limits, mut image, mut scan, seg, sect)?
+    scan_commands(b, limits, mut image, mut scan, 0, seg, sect)?
     Ok(replace(mut scan.found, None()))
 }
 
 pub fn dylib_imports(b: Bytes, limits: object.Limits) -> Result[List[DylibCommand], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_DYLIBS)?
     Ok(replace(mut image.dylibs, list.new()))
 }
 
 pub fn rpaths(b: Bytes, limits: object.Limits) -> Result[List[String], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_PATHS)?
     Ok(replace(mut image.paths, list.new()))
 }
 
 pub fn uuid(b: Bytes, limits: object.Limits) -> Result[Option[Uuid], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_ID)?
     Ok(replace(mut image.id, None()))
 }
 
 pub fn build_versions(b: Bytes, limits: object.Limits) -> Result[List[BuildVersion], object.Error] {
-    let mut image = inspect(b, limits)?
+    let mut image = scan_with(b, limits, WANT_BUILDS)?
     Ok(replace(mut image.builds, list.new()))
 }
 
 pub fn parse_symbols(b: Bytes, limits: object.Limits) -> Result[List[Symbol64], object.Error] {
-    let image = inspect(b, limits)?
-    let mut out: List[Symbol64] = list.new()
+    let image = scan_with(b, limits, 0)?
     let Some(t) = image.symtab else {
-        return Ok(take out)
+        return Ok(list.new())
     }
     let e = image.header.endian
     let mut left = limits.max_string_bytes
+    let mut out: List[Symbol64] = list.with_capacity(t.nsyms)
+    let symoff = t.symoff
+    let stroff = t.stroff
+    let strsize = t.strsize
+    let strend = stroff + strsize
+    if e == Little {
+        for i in 0u64 .. t.nsyms {
+            let p = symoff + i * 16
+            let raw_n: u32 = list.word_le(b, p)
+            let n: u64 = int.widen(raw_n)
+            let name = if n == 0 {
+                ""
+            } else {
+                if n >= strsize {
+                    return Error(BadStringTable)
+                }
+                object.cstring(b, stroff + n, strend, mut left)?
+            }
+            let raw_desc: u16 = list.word_le(b, p + 6)
+            list.push(
+                mut out,
+                Symbol64(
+                    name: take name,
+                    strx: n,
+                    kind: b[p + 4],
+                    sect: b[p + 5],
+                    desc: int.widen(raw_desc),
+                    value: list.word_le(b, p + 8),
+                ),
+            )
+        }
+        return Ok(take out)
+    }
     for i in 0u64 .. t.nsyms {
-        let p = t.symoff + i * 16
+        let p = symoff + i * 16
         let n = word(b, p, e)
         let name = if n == 0 {
             ""
         } else {
-            if n >= t.strsize {
+            if n >= strsize {
                 return Error(BadStringTable)
             }
-            object.cstring(b, t.stroff + n, t.stroff + t.strsize, mut left)?
+            object.cstring(b, stroff + n, strend, mut left)?
         }
         list.push(
             mut out,

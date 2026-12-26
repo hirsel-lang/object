@@ -82,43 +82,116 @@ pub fn parse_symbols(
     let w = width(h)
     let e = h.endian
     let count = entries(b, symtab, 8 + 2 * w, limits)?
+    if count == 0 {
+        return Ok(list.new())
+    }
     let mut xbase: Option[u64] = None()
     let mut left = limits.max_string_bytes
-    let mut out: List[Symbol] = list.new()
-    for i in 0u64 .. count {
-        let p = symtab.offset + i * symtab.entsize
-        let info = if h.is_64 {
-            p + 4
-        } else {
-            p + 12
+    let mut out: List[Symbol] = list.with_capacity(count)
+    let str_start = strtab.offset
+    let str_end = str_start + strtab.size
+    let base = symtab.offset
+    if h.is_64 && e == Little {
+        for i in 0u64 .. count {
+            let p = base + i * 24
+            let name = word_le(b, p)
+            let mut index = half_le(b, p + 6)
+            if index == SHN_XINDEX {
+                if xbase == None() {
+                    xbase = extended_indices(b, h, symtab, count, limits)?
+                }
+                let Some(xb) = xbase else {
+                    return Error(InvalidIndex)
+                }
+                index = word_le(b, xb + 4 * i)
+                if index >= h.shnum {
+                    return Error(InvalidIndex)
+                }
+            } else if index < 0xff00 && index != 0 && index >= h.shnum {
+                return Error(InvalidIndex)
+            }
+            let sym_name = if name == 0 {
+                ""
+            } else {
+                if name >= strtab.size {
+                    return Error(BadStringTable)
+                }
+                object.cstring(b, str_start + name, str_end, mut left)?
+            }
+            let st_info = b[p + 4]
+            list.push(
+                mut out,
+                Symbol(
+                    name: take sym_name,
+                    name_offset: name,
+                    binding: int.widen(st_info >> 4),
+                    kind: int.widen(st_info & 15),
+                    other: b[p + 5],
+                    section_index: index,
+                    value: list.word_le(b, p + 8),
+                    size: list.word_le(b, p + 16),
+                ),
+            )
         }
-        let name = word(b, p, e)
-        let mut index = half(b, info + 2, e)
+        return Ok(take out)
+    }
+    let stride = 8 + 2 * w
+    let info_delta: u64 = if h.is_64 {
+        4
+    } else {
+        12
+    }
+    let is_64 = h.is_64
+    let is_le = e == Little
+    for i in 0u64 .. count {
+        let p = base + i * stride
+        let info = p + info_delta
+        let name: u64 = if is_le {
+            word_le(b, p)
+        } else {
+            let raw: u32 = list.word_be(b, p)
+            int.widen(raw)
+        }
+        let mut index: u64 = if is_le {
+            half_le(b, info + 2)
+        } else {
+            let raw: u16 = list.word_be(b, info + 2)
+            int.widen(raw)
+        }
         if index == SHN_XINDEX {
             if xbase == None() {
                 xbase = extended_indices(b, h, symtab, count, limits)?
             }
-            let Some(base) = xbase else {
+            let Some(xb) = xbase else {
                 return Error(InvalidIndex)
             }
-            index = word(b, base + 4 * i, e)
+            index = word(b, xb + 4 * i, e)
             if index >= h.shnum {
                 return Error(InvalidIndex)
             }
         } else if index < 0xff00 && index != 0 && index >= h.shnum {
             return Error(InvalidIndex)
         }
+        let sym_name = if name == 0 {
+            ""
+        } else {
+            if name >= strtab.size {
+                return Error(BadStringTable)
+            }
+            object.cstring(b, str_start + name, str_end, mut left)?
+        }
+        let st_info = b[info]
         list.push(
             mut out,
             Symbol(
-                name: text(b, strtab, name, mut left)?,
+                name: take sym_name,
                 name_offset: name,
-                binding: int.widen(b[info] >> 4),
-                kind: int.widen(b[info] & 15),
+                binding: int.widen(st_info >> 4),
+                kind: int.widen(st_info & 15),
                 other: b[info + 1],
                 section_index: index,
-                value: field(b, p + w, e, h.is_64),
-                size: field(b, p + 2 * w, e, h.is_64),
+                value: field(b, p + w, e, is_64),
+                size: field(b, p + 2 * w, e, is_64),
             ),
         )
     }
@@ -142,43 +215,99 @@ pub fn parse_relocations(
     }
     let count = entries(b, s, stride, limits)?
     let mips64_little = h.machine == EM_MIPS && h.is_64 && h.endian == Little
-    let mut out: List[Relocation] = list.new()
+    let mut out: List[Relocation] = list.with_capacity(count)
+    let base = s.offset
+    if h.is_64 && h.endian == Little && !mips64_little {
+        if s.kind == SHT_RELA {
+            for i in 0u64 .. count {
+                let p = base + i * 24
+                let offset: u64 = list.word_le(b, p)
+                let info: u64 = list.word_le(b, p + 8)
+                let raw: u64 = list.word_le(b, p + 16)
+                list.push(
+                    mut out,
+                    Relocation(
+                        offset: offset,
+                        symbol_index: info >> 32,
+                        kind: info & 0xffffffff,
+                        addend: Some(int.truncate(raw)),
+                    ),
+                )
+            }
+        } else {
+            for i in 0u64 .. count {
+                let p = base + i * 16
+                let offset: u64 = list.word_le(b, p)
+                let info: u64 = list.word_le(b, p + 8)
+                list.push(
+                    mut out,
+                    Relocation(
+                        offset: offset,
+                        symbol_index: info >> 32,
+                        kind: info & 0xffffffff,
+                        addend: None(),
+                    ),
+                )
+            }
+        }
+        return Ok(take out)
+    }
+    let e = h.endian
+    let is_64 = h.is_64
+    let is_rela = s.kind == SHT_RELA
+    let is_le = e == Little
     for i in 0u64 .. count {
-        let p = s.offset + i * stride
+        let p = base + i * stride
         let info = if mips64_little {
             // This ABI stores a little-endian symbol word, then four single type bytes.
             (word(b, p + 8, Little) << 32) | word(b, p + 12, Big)
+        } else if is_64 {
+            if is_le {
+                list.word_le(b, p + 8)
+            } else {
+                list.word_be(b, p + 8)
+            }
+        } else if is_le {
+            word_le(b, p + 4)
         } else {
-            field(b, p + w, h.endian, h.is_64)
+            let raw: u32 = list.word_be(b, p + 4)
+            int.widen(raw)
         }
         let mut addend: Option[i64] = None()
-        if s.kind == SHT_RELA {
-            let raw = field(b, p + 2 * w, h.endian, h.is_64)
-            if h.is_64 {
+        if is_rela {
+            let raw = field(b, p + 2 * w, e, is_64)
+            if is_64 {
                 addend = Some(int.truncate(raw))
             } else {
                 let signed: i32 = int.truncate(raw)
                 addend = Some(int.widen(signed))
             }
         }
-        let index = if h.is_64 {
+        let index = if is_64 {
             info >> 32
         } else {
             info >> 8
         }
-        let kind = if h.is_64 {
+        let kind = if is_64 {
             info & 0xffffffff
         } else {
             info & 255
         }
+        let offset = if is_64 {
+            if is_le {
+                list.word_le(b, p)
+            } else {
+                list.word_be(b, p)
+            }
+        } else if is_le {
+            word_le(b, p)
+        } else {
+            let raw: u32 = list.word_be(b, p)
+            int.widen(raw)
+        }
         list.push(
             mut out,
-            Relocation(
-                offset: field(b, p, h.endian, h.is_64),
-                symbol_index: index,
-                kind: kind,
-                addend: addend,
-            ),
+            Relocation(offset: offset, symbol_index: index, kind: kind, addend: addend),
         )
     }
     Ok(take out)
@@ -277,9 +406,8 @@ fn segment_libraries(
     if !terminated {
         return Error(CorruptHeader)
     }
-    let mut out: List[String] = list.new()
     if list.len(offsets) == 0 {
-        return Ok(take out)
+        return Ok(list.new())
     }
     let Some(va) = addr else {
         return Error(BadStringTable)
@@ -292,6 +420,7 @@ fn segment_libraries(
         return Error(BadStringTable)
     }
     let mut left = limits.max_string_bytes
+    let mut out: List[String] = list.with_capacity(list.len(offsets))
     for n in offsets {
         if n >= size {
             return Error(BadStringTable)
