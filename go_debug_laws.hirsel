@@ -260,7 +260,18 @@ fn go_check_syms(
     if past {
         return match elf.parse_symbols(b, symtab, sections[symtab.link], limits) {
             Error(InvalidIndex) => Ok(()),
-            _ => Error("\(what): a section index past the table was not refused"),
+            Ok(..)
+                | Error(
+                    object.Truncated
+                        | object.BadMagic
+                        | object.UnsupportedClass
+                        | object.InvalidOffset
+                        | object.Overflow
+                        | object.LimitExceeded
+                        | object.BadStringTable
+                        | object.CorruptHeader
+                        | object.InvalidIndex,
+                ) => Error("\(what): a section index past the table was not refused"),
         }
     }
     let have = go_ok(elf.parse_symbols(b, symtab, sections[symtab.link], limits), what)?
@@ -360,7 +371,18 @@ fn go_mach_header(b: Bytes, want: GoMachHeader, what: String) -> Result[bool, St
         }
         return match macho.parse_header(b, limits) {
             Error(UnsupportedClass) => Ok(false),
-            _ => Error("\(what): a 32-bit image was not refused with UnsupportedClass"),
+            Ok(..)
+                | Error(
+                    object.Truncated
+                        | object.BadMagic
+                        | object.UnsupportedClass
+                        | object.InvalidOffset
+                        | object.Overflow
+                        | object.LimitExceeded
+                        | object.BadStringTable
+                        | object.CorruptHeader
+                        | object.InvalidIndex,
+                ) => Error("\(what): a 32-bit image was not refused with UnsupportedClass"),
         }
     }
     if want.magic != 0xfeedfacf || object.sniff(b) != MachO64 {

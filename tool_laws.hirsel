@@ -636,7 +636,7 @@ fn opens(b: Bytes) -> bool {
         MachOFat32 => result.is_ok(macho.parse_fat(b, limits)),
         Ar => result
             .is_ok(archive.ar.directory(b, archive.limits.defaults(), limits.max_string_bytes)),
-        _ => {
+        object.Elf32 | object.Elf64 | object.MachO32 | object.MachOFat64 | object.Unknown => {
             let read = read_elf(b)
             let sections = result.unwrap(elf.parse_sections(b, limits))
             read && result.is_ok(elf.parse_symbols(b, sections[2], sections[1], limits))
