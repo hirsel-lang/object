@@ -46,3 +46,10 @@ jobs:
         hirsel.ai/object@1/laws/steps_follow_size
         hirsel.ai/object@1/laws/universal_bad_arches
         hirsel.ai/object@1/laws/universal_orders
+        hirsel.ai/object@1/laws/dynamic_strings_are_checked_on_first_use
+        hirsel.ai/object@1/laws/elf_multiple_notes
+        hirsel.ai/object@1/laws/elf_needed_order_and_failures
+        hirsel.ai/object@1/laws/elf_note_alignment_and_limits
+        hirsel.ai/object@1/laws/fixed_names_and_string_tables_obey_byte_limits
+        hirsel.ai/object@1/laws/mach_find_validates_past_the_first_match
+        hirsel.ai/object@1/laws/universal_errors_follow_sorted_pair_order
