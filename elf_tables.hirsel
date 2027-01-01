@@ -9,6 +9,43 @@ pub type Symbol {
     size: u64,
 }
 
+pub scoped type SymbolView {
+    name: View[String],
+    name_offset: u64,
+    binding: u64,
+    kind: u64,
+    other: u8,
+    section_index: u64,
+    value: u64,
+    size: u64,
+}
+
+pub fn own_symbol(s: SymbolView) -> Symbol {
+    Symbol(
+        name: clone(s.name),
+        name_offset: s.name_offset,
+        binding: s.binding,
+        kind: s.kind,
+        other: s.other,
+        section_index: s.section_index,
+        value: s.value,
+        size: s.size,
+    )
+}
+
+pub fn symbol_view(s: Symbol) -> SymbolView in s noalloc {
+    SymbolView(
+        name: view s.name,
+        name_offset: s.name_offset,
+        binding: s.binding,
+        kind: s.kind,
+        other: s.other,
+        section_index: s.section_index,
+        value: s.value,
+        size: s.size,
+    )
+}
+
 pub type Relocation {
     offset: u64,
     symbol_index: u64,
@@ -71,6 +108,47 @@ pub fn parse_symbols(
     strtab: SectionHeader,
     limits: object.Limits,
 ) -> Result[List[Symbol], object.Error] {
+    let table = symbol_table(b, symtab, strtab, limits)?
+    let mut out: List[Symbol] = list.with_capacity(table.count)
+    walk_symbols(
+        b,
+        table,
+        mut out,
+        scoped fn(mut dst: List[Symbol], s: SymbolView) {
+            list.push(mut dst, own_symbol(s))
+        },
+    )?
+    Ok(take out)
+}
+
+/// Visit each validated symbol in file order. A later error leaves an already
+/// visited prefix in state. Only use the complete result on success.
+pub fn visit_symbols[T](
+    b: Bytes,
+    symtab: SectionHeader,
+    strtab: SectionHeader,
+    limits: object.Limits,
+    mut state: T,
+    visit: scoped fn(mut T, SymbolView),
+) -> Result[(), object.Error] {
+    let table = symbol_table(b, symtab, strtab, limits)?
+    walk_symbols(b, table, mut state, visit)
+}
+
+type SymbolTable {
+    h: Header,
+    symbols: SectionHeader,
+    strings: SectionHeader,
+    limits: object.Limits,
+    count: u64,
+}
+
+fn symbol_table(
+    b: Bytes,
+    symtab: SectionHeader,
+    strtab: SectionHeader,
+    limits: object.Limits,
+) -> Result[SymbolTable, object.Error] {
     let h = parse_header(b, limits)?
     if symtab.kind != SHT_SYMTAB && symtab.kind != SHT_DYNSYM {
         return Error(CorruptHeader)
@@ -80,60 +158,33 @@ pub fn parse_symbols(
     }
     validate_strings(b, strtab, limits)?
     let w = width(h)
-    let e = h.endian
     let count = entries(b, symtab, 8 + 2 * w, limits)?
-    if count == 0 {
-        return Ok(list.new())
-    }
+    Ok(SymbolTable(h: h, symbols: symtab, strings: strtab, limits: limits, count: count))
+}
+
+fn walk_symbols[T](
+    b: Bytes,
+    table: SymbolTable,
+    mut state: T,
+    visit: scoped fn(mut T, SymbolView),
+) -> Result[(), object.Error] {
+    let h = table.h
+    let symtab = table.symbols
+    let strtab = table.strings
+    let limits = table.limits
+    let count = table.count
+    let w = width(h)
+    let e = h.endian
     let mut xbase: Option[u64] = None()
     let mut left = limits.max_string_bytes
-    let mut out: List[Symbol] = list.with_capacity(count)
     let str_start = strtab.offset
     let str_end = str_start + strtab.size
     let base = symtab.offset
-    if h.is_64 && e == Little {
-        for i in 0u64 .. count {
-            let p = base + i * 24
-            let name = word_le(b, p)
-            let mut index = half_le(b, p + 6)
-            if index == SHN_XINDEX {
-                if xbase == None() {
-                    xbase = extended_indices(b, h, symtab, count, limits)?
-                }
-                let Some(xb) = xbase else {
-                    return Error(InvalidIndex)
-                }
-                index = word_le(b, xb + 4 * i)
-                if index >= h.shnum {
-                    return Error(InvalidIndex)
-                }
-            } else if index < 0xff00 && index != 0 && index >= h.shnum {
-                return Error(InvalidIndex)
-            }
-            let sym_name = if name == 0 {
-                ""
-            } else {
-                if name >= strtab.size {
-                    return Error(BadStringTable)
-                }
-                object.cstring(b, str_start + name, str_end, mut left)?
-            }
-            let st_info = b[p + 4]
-            list.push(
-                mut out,
-                Symbol(
-                    name: take sym_name,
-                    name_offset: name,
-                    binding: int.widen(st_info >> 4),
-                    kind: int.widen(st_info & 15),
-                    other: b[p + 5],
-                    section_index: index,
-                    value: list.word_le(b, p + 8),
-                    size: list.word_le(b, p + 16),
-                ),
-            )
-        }
-        return Ok(take out)
+    let empty = ""
+    let text: Option[View[String]] = if strtab.size / 32 < count {
+        string.view_utf8(list.slice(b, str_start, str_end))
+    } else {
+        None
     }
     let stride = 8 + 2 * w
     let info_delta: u64 = if h.is_64 {
@@ -142,22 +193,38 @@ pub fn parse_symbols(
         12
     }
     let is_64 = h.is_64
-    let is_le = e == Little
+    let little64 = is_64 && e == Little
     for i in 0u64 .. count {
         let p = base + i * stride
-        let info = p + info_delta
-        let name: u64 = if is_le {
-            word_le(b, p)
+        let (
+            name,
+            st_info,
+            other,
+            raw_index,
+            value,
+            size,
+        ): (u64, u8, u8, u64, u64, u64) = if little64 {
+            let head: u64 = list.word_le(b, p)
+            (
+                head & 0xffffffff,
+                int.truncate(head >> 32),
+                int.truncate(head >> 40),
+                head >> 48,
+                list.word_le(b, p + 8),
+                list.word_le(b, p + 16),
+            )
         } else {
-            let raw: u32 = list.word_be(b, p)
-            int.widen(raw)
+            let info = p + info_delta
+            (
+                word(b, p, e),
+                b[info],
+                b[info + 1],
+                half(b, info + 2, e),
+                field(b, p + w, e, is_64),
+                field(b, p + 2 * w, e, is_64),
+            )
         }
-        let mut index: u64 = if is_le {
-            half_le(b, info + 2)
-        } else {
-            let raw: u16 = list.word_be(b, info + 2)
-            int.widen(raw)
-        }
+        let mut index = raw_index
         if index == SHN_XINDEX {
             if xbase == None() {
                 xbase = extended_indices(b, h, symtab, count, limits)?
@@ -173,29 +240,36 @@ pub fn parse_symbols(
             return Error(InvalidIndex)
         }
         let sym_name = if name == 0 {
-            ""
+            view empty
         } else {
             if name >= strtab.size {
                 return Error(BadStringTable)
             }
-            object.cstring(b, str_start + name, str_end, mut left)?
+            if let Some(valid) = text {
+                let end = object.cstring_end(b, str_start + name, str_end, mut left)?
+                if !string.is_boundary(valid, name) {
+                    return Error(BadStringTable)
+                }
+                string.slice(valid, name, end - str_start)
+            } else {
+                object.cstring_view(b, str_start + name, str_end, mut left)?
+            }
         }
-        let st_info = b[info]
-        list.push(
-            mut out,
-            Symbol(
-                name: take sym_name,
+        visit(
+            mut state,
+            SymbolView(
+                name: view sym_name,
                 name_offset: name,
                 binding: int.widen(st_info >> 4),
                 kind: int.widen(st_info & 15),
-                other: b[info + 1],
+                other: other,
                 section_index: index,
-                value: field(b, p + w, e, is_64),
-                size: field(b, p + 2 * w, e, is_64),
+                value: value,
+                size: size,
             ),
         )
     }
-    Ok(take out)
+    Ok(())
 }
 
 pub fn parse_relocations(

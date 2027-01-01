@@ -40,6 +40,12 @@ name through the section string table. `SHT_NOBITS` has no file data.
 * `parse_symbols(input, symtab, strtab, limits)` accepts `SHT_SYMTAB` and
   `SHT_DYNSYM`. Select the string table at `sections[symtab.link]` after
   checking the index. Extended indices use the linked `SHT_SYMTAB_SHNDX`.
+* `visit_symbols(input, symtab, strtab, limits, mut state, visit)` applies
+  the same checks and calls `visit(mut state, symbol)` in file order, including
+  symbol zero. Each `SymbolView` borrows its name. Call `own_symbol(symbol)`
+  to retain an individual record. Use `symbol_view(symbol)` to pass an owned
+  record to the same visitor. If a later record fails, the visitor has already
+  seen the valid prefix. Use the accumulated result only on success.
 * `parse_relocations(input, section, limits)` decodes standard REL and RELA
   records. Only RELA carries a signed addend. Architecture-specific relocation
   application is outside this library.
@@ -94,7 +100,7 @@ not certify that a loader will accept an image.
 
 ```sh
 hirsel check .
-hirsel test . --all --rerun --test-timeout 180 --grant Fs --fixture suite=suite
+hirsel test . --test-timeout 180 --grant Fs --fixture suite=suite
 hirsel pack . -o /tmp/object-1.0.0.hpkg
 ```
 

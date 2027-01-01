@@ -49,3 +49,27 @@ fn rejected[T](take r: Result[T, object.Error], expected: object.Error) {
         Error(err) => check(err == expected, "wrong error"),
     }
 }
+
+@test
+fn cstring_nul_and_budget_boundaries() -> Result[(), ()] {
+    for n in 0u64 .. 131 {
+        let mut b: Bytes = list.new()
+        list.fill(mut b, n + 4, 97)
+        b[n + 2] = 0
+        b[n + 3] = 255
+        let mut left = n + 2
+        let text = result.unwrap(object.cstring(b, 2, n + 4, mut left))
+        check(string.as_bytes(text) == list.slice(b, 2, n + 2) && left == 1, "first NUL")
+        left = n
+        rejected(object.cstring(b, 2, n + 3, mut left), LimitExceeded)
+        check(left == n, "unresolved name charged")
+        if n != 0 {
+            rejected(object.cstring(b, 2, n + 2, mut left), BadStringTable)
+            b[2] = 255
+            left = n + 1
+            rejected(object.cstring(b, 2, n + 3, mut left), BadStringTable)
+            check(left == 0, "resolved malformed name not charged")
+        }
+    }
+    Ok(())
+}

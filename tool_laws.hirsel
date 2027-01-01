@@ -33,7 +33,7 @@ const TOOL_MACHO: Inline[
     4,
 ] = ["arm64-macho.o", "x86_64-macho.o", "libapp.dylib", "libapp.dSYM"]
 
-fn tool_raw(d: Dir, file: String) -> Result[Bytes, String] waits {
+fn tool_raw(d: Dir, file: String) -> Result[Bytes, String] {
     let mut raw: Bytes = list.new()
     if result.is_err(std.file.read(d, mut raw, "fixtures/llvm/\(file)")) {
         return Error("\(file): cannot read the vendored file")
@@ -41,7 +41,7 @@ fn tool_raw(d: Dir, file: String) -> Result[Bytes, String] waits {
     Ok(take raw)
 }
 
-fn tool_file(d: Dir, file: String) -> Result[Bytes, String] waits {
+fn tool_file(d: Dir, file: String) -> Result[Bytes, String] {
     if !string.starts_with(file, "libapp.") {
         return tool_raw(d, file)
     }
@@ -53,7 +53,7 @@ fn tool_file(d: Dir, file: String) -> Result[Bytes, String] waits {
     Ok(take out)
 }
 
-fn tool_text(d: Dir, file: String) -> Result[String, String] waits {
+fn tool_text(d: Dir, file: String) -> Result[String, String] {
     match string.from_utf8(tool_raw(d, "\(file).txt")?) {
         Ok(take text) => Ok(take text),
         Error(_) => Error("\(file).txt: not UTF-8"),
@@ -308,7 +308,7 @@ fn tool_macho(b: Bytes, text: String, file: String) -> Result[(), String] {
 /// MIPS64 little-endian r_info read as one word, a dSYM refused because its
 /// code sections have a size and no file bytes, or a REL addend invented.
 @test
-pub fn llvm_readobj_files(suite: Dir) -> Result[(), String] waits {
+pub fn llvm_readobj_files(suite: Dir) -> Result[(), String] {
     let limits = object.default_limits()
     for file in TOOL_ELF {
         tool_elf(tool_file(suite, file)?, tool_text(suite, file)?, file)?
@@ -436,7 +436,7 @@ fn read_archive(b: Bytes) {
 /// size, count, index or alignment, holds a boundary value. The section table
 /// or string table ends each of these objects, so every cut must be refused.
 @test
-pub fn damaged_files(suite: Dir) -> Result[(), String] waits {
+pub fn damaged_files(suite: Dir) -> Result[(), String] {
     let whole: List[String] = ["aarch64.o", "mips.o", "mips64el.o", "i386.o", "arm64-macho.o"]
     for file in whole {
         let b = tool_file(suite, file)?
@@ -486,7 +486,7 @@ pub fn damaged_files(suite: Dir) -> Result[(), String] waits {
 /// and LLVM's Mach-O reader refuse, and a check that also refuses sections
 /// that only touch or that occupy no file bytes.
 @test
-pub fn overlapping_sections(suite: Dir) -> Result[(), String] waits {
+pub fn overlapping_sections(suite: Dir) -> Result[(), String] {
     let limits = object.default_limits()
     let mut b = tool_file(suite, "aarch64.o")?
     let sections = go_ok(elf.parse_sections(b, limits), "aarch64.o")?

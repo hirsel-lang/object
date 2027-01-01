@@ -129,6 +129,31 @@ fn inspect_elf(w: u64, le: bool, cpu: u64) {
             && syms[0].size == 4,
         "extended symbol",
     )
+    let mut seen = false
+    let walked = elf.visit_symbols(
+        b,
+        s[4],
+        s[1],
+        l,
+        mut seen,
+        scoped fn(mut hit: bool, sym: elf.SymbolView) {
+            check(
+                !hit
+                    && sym.name == "main"
+                    && sym.name_offset == 20
+                    && sym.binding == elf.STB_GLOBAL
+                    && sym.kind == elf.STT_FUNC
+                    && sym.other == 0
+                    && sym.section_index == 2
+                    && sym.value == 0x401000
+                    && sym.size == 4,
+                "extended symbol view",
+            )
+            hit = true
+        },
+    )
+    result.unwrap(walked)
+    check(seen, "missing symbol")
     let dyns = result.unwrap(elf.parse_dynamic(b, s[6], l))
     check(
         list.len(dyns) == 4
@@ -162,6 +187,69 @@ fn elf64_linux() -> Result[(), ()] {
 fn elf32_orders() -> Result[(), ()] {
     inspect_elf(4, true, elf.EM_386)
     inspect_elf(4, false, elf.EM_PPC)
+    Ok(())
+}
+
+fn remember_name(mut names: List[String], sym: elf.SymbolView) {
+    list.push(mut names, clone(sym.name))
+}
+
+fn symbol_failure(
+    b: Bytes,
+    symtab: elf.SectionHeader,
+    strtab: elf.SectionHeader,
+    limits: object.Limits,
+    prefix: List[String],
+    expected: object.Error,
+) {
+    let mut names: List[String] = list.new()
+    rejected(elf.visit_symbols(b, symtab, strtab, limits, mut names, remember_name), expected)
+    check(names == prefix, "visitor exposed an invalid record or lost a validated one")
+    rejected(elf.parse_symbols(b, symtab, strtab, limits), expected)
+}
+
+@test
+fn elf_visitor_validates_before_delivery() -> Result[(), ()] {
+    let mut b = elf_image(8, true, elf.EM_X86_64)
+    let mut limits = object.default_limits()
+    let sections = result.unwrap(elf.parse_sections(b, limits))
+    let mut symbols = sections[4]
+    symbols.kind = elf.SHT_DYNSYM
+    symbols.offset = 1040
+    symbols.size = 72
+    let mut strings = sections[1]
+    strings.size = 7
+    list.copy_from_slice(mut b, 768, b"\x00\xc3\xb1A\x00\xff\x00")
+    b[1064] = 1
+    b[1088] = 1
+    limits.max_string_bytes = 8
+    let mut names: List[String] = list.new()
+    result.unwrap(elf.visit_symbols(b, symbols, strings, limits, mut names, remember_name))
+    check(names == ["", "ñA", "ñA"], "null symbol, UTF-8 and repeated offset")
+    limits.max_string_bytes = 7
+    symbol_failure(b, symbols, strings, limits, ["", "ñA"], LimitExceeded)
+    limits.max_string_bytes = 8
+    for bad in [2u8, 5u8, 7u8] {
+        b[1088] = bad
+        symbol_failure(b, symbols, strings, limits, ["", "ñA"], BadStringTable)
+    }
+    b[773] = 0
+    b[1088] = 2
+    symbol_failure(b, symbols, strings, limits, ["", "ñA"], BadStringTable)
+    b[1094] = 10
+    symbol_failure(b, symbols, strings, limits, ["", "ñA"], InvalidIndex)
+    limits.max_symbols = 2
+    symbol_failure(b, symbols, strings, limits, [], LimitExceeded)
+    limits.max_symbols = 3
+    symbols.offset = 1100
+    symbol_failure(b, symbols, strings, limits, [], Truncated)
+    symbols.offset = 0xffffffffffffffff
+    symbol_failure(b, symbols, strings, limits, [], Overflow)
+    symbols.offset = 1040
+    symbols.size = 0
+    let mut empty: List[String] = list.new()
+    result.unwrap(elf.visit_symbols(b, symbols, strings, limits, mut empty, remember_name))
+    check(list.is_empty(empty), "empty symbol table delivered a record")
     Ok(())
 }
 

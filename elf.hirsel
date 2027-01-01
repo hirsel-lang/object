@@ -78,11 +78,6 @@ fn field(b: Bytes, p: u64, e: object.Endian, big: bool) -> u64 {
     }
 }
 
-fn half_le(b: Bytes, p: u64) -> u64 {
-    let n: u16 = list.word_le(b, p)
-    int.widen(n)
-}
-
 fn word_le(b: Bytes, p: u64) -> u64 {
     let n: u32 = list.word_le(b, p)
     int.widen(n)

@@ -98,7 +98,7 @@ fn go_path(dir: String, file: String) -> String {
     "go-debug/\(dir)/\(file)"
 }
 
-fn go_elf_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
+fn go_elf_bytes(d: Dir, file: String) -> Result[Bytes, String] {
     let mut raw: Bytes = list.new()
     if result.is_err(std.file.read(d, mut raw, go_path("elf", file))) {
         return Error("\(file): cannot read the vendored file")
@@ -113,7 +113,7 @@ fn go_elf_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
     Ok(take out)
 }
 
-fn go_macho_bytes(d: Dir, file: String) -> Result[Bytes, String] waits {
+fn go_macho_bytes(d: Dir, file: String) -> Result[Bytes, String] {
     let mut text: Bytes = list.new()
     if result.is_err(std.file.read(d, mut text, go_path("macho", file))) {
         return Error("\(file): cannot read the vendored file")
@@ -293,7 +293,7 @@ fn go_check_syms(
 }
 
 // Go's TestDynValue, TestIssue10996, TestOpenEmptyFile and TestNewFileShortReader.
-fn go_elf_edges(d: Dir) -> Result[(), String] waits {
+fn go_elf_edges(d: Dir) -> Result[(), String] {
     let limits = object.default_limits()
     let b = go_elf_bytes(d, "gcc-amd64-linux-exec")?
     let Some(dynamic) = go_ok(elf.find_section(b, ".dynamic", limits), "dynamic")? else {
@@ -333,7 +333,7 @@ fn go_elf_edges(d: Dir) -> Result[(), String] waits {
 /// section past the table that is not refused; a wrong DT_VERNEEDNUM; or a truncated header
 /// that opens.
 @test
-pub fn go_debug_elf_files(suite: Dir) -> Result[(), String] waits {
+pub fn go_debug_elf_files(suite: Dir) -> Result[(), String] {
     let rows = go_elf_files()
     for r in rows {
         let b = go_elf_bytes(suite, r.file)?
@@ -519,7 +519,7 @@ fn go_mach_imported(
 /// disagrees with Go's debug/macho on gcc and clang executables and objects for 386 and amd64,
 /// a fat file whose slices must carry the same headers, and a bad LC_DYSYMTAB that must refuse.
 @test
-pub fn go_debug_macho_files(suite: Dir) -> Result[(), String] waits {
+pub fn go_debug_macho_files(suite: Dir) -> Result[(), String] {
     let limits = object.default_limits()
     let rows = go_macho_files()
     for r in rows {

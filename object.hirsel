@@ -97,21 +97,37 @@ pkg fn cstring_view(
     end: u64,
     mut left: u64,
 ) -> Result[View[String], Error] in input noalloc {
+    let z = cstring_end(input, at, end, mut left)?
+    match string.view_utf8(list.slice(input, at, z)) {
+        Some(text) => Ok(text),
+        None => Error(BadStringTable),
+    }
+}
+
+pkg fn cstring_end(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[u64, Error] noalloc {
     if at >= end || end > list.len(input) {
         return Error(BadStringTable)
     }
     let stop = at + order.min(end - at, left)
-    let Some(z) = list.find_byte(input, at, stop, 0) else {
+    let mut start = at
+    if stop - at >= 32 {
+        let head: Simd[u8, 32] = list.lanes(input, at)
+        let matches = simd.bitmask(simd.eq(head, simd.splat(0u8)))
+        if matches != 0 {
+            let n: u64 = int.widen(int.trailing_zeros(matches))
+            left -= n + 1
+            return Ok(at + n)
+        }
+        start += 32
+    }
+    let Some(z) = list.find_byte(input, start, stop, 0) else {
         if stop < end {
             return Error(LimitExceeded)
         }
         return Error(BadStringTable)
     }
     left -= z - at + 1
-    match string.view_utf8(list.slice(input, at, z)) {
-        Some(text) => Ok(text),
-        None => Error(BadStringTable),
-    }
+    Ok(z)
 }
 
 /// Refuse nonempty file spans, each an offset and a size already checked by
