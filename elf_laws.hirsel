@@ -325,6 +325,35 @@ fn elf_bad_ranges() -> Result[(), ()] {
     Ok(())
 }
 
+fn reject_section_table(b: Bytes, limits: object.Limits, expected: object.Error) {
+    rejected(elf.parse_sections(b, limits), expected)
+    let Error(e) = elf.section_table(b, limits) else {
+        fail("accepted a malformed section table")
+    }
+    check(e == expected, "section table refusal")
+}
+
+fn compare_section_names(b: Bytes, limits: object.Limits) {
+    let Ok(table) = elf.section_table(b, limits) else {
+        fail("refused a valid section table")
+    }
+    let h = elf.file_header(table)
+    let headers = elf.section_headers(table)
+    check(h.shnum == list.len(headers), "section count")
+    for i in 0u64 .. h.shnum {
+        check(headers[i].index == i, "section order")
+        let name = elf.section_name(b, headers[i], limits)
+        match elf.section_name_view(table, i) {
+            Ok(text) => check(name == Ok(clone(text)), "borrowed section name"),
+            Error(e) => rejected(take name, e),
+        }
+    }
+    let Error(e) = elf.section_name_view(table, h.shnum) else {
+        fail("accepted section past the table")
+    }
+    check(e == InvalidIndex, "section index refusal")
+}
+
 fn reject_section_name(
     b: Bytes,
     s: elf.SectionHeader,
@@ -333,7 +362,7 @@ fn reject_section_name(
 ) {
     rejected(elf.section_name(b, s, limits), expected)
     rejected(elf.find_section(b, ".text", limits), expected)
-    rejected(elf.parse_sections(b, limits), expected)
+    reject_section_table(b, limits, expected)
 }
 
 @test
@@ -346,6 +375,22 @@ fn elf_section_name_error_order() -> Result[(), ()] {
             let s = sections[2]
             let p = 128 + 16 + 6 * w
             check(elf.section_name(b, s, limits) == Ok(".text"), "section name")
+            compare_section_names(b, limits)
+            // Unsorted but disjoint, then overlapping the name table by one byte.
+            sh(mut b, w, le, 2, 9, 1, 764, 4, 0, 0)
+            compare_section_names(b, limits)
+            sh(mut b, w, le, 2, 9, 1, 765, 4, 0, 0)
+            reject_section_table(b, limits, InvalidOffset)
+            // Name errors stay lazy. Unrelated names and offset zero still work.
+            sh(mut b, w, le, 2, 64, 1, 832, 4, 0, 0)
+            compare_section_names(b, limits)
+            sh(mut b, w, le, 2, 9, 1, 832, 4, 0, 0)
+            b[777] = 255
+            compare_section_names(b, limits)
+            b[777] = 46
+            put(mut b, 128 + 8 + 4 * w, 4, 0, le)
+            compare_section_names(b, limits)
+            put(mut b, 128 + 8 + 4 * w, 4, 1, le)
             limits.max_string_bytes = 63
             let mut supplied = sections[1]
             supplied.offset = 1200

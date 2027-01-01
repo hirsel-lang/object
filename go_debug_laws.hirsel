@@ -134,21 +134,23 @@ fn go_macho_bytes(d: Dir, file: String) -> Result[Bytes, String] {
 fn go_ok[T](take r: Result[T, object.Error], what: String) -> Result[T, String] {
     match take r {
         Ok(take v) => Ok(take v),
-        Error(e) => {
-            let v = match e {
-                Truncated => "Truncated",
-                BadMagic => "BadMagic",
-                UnsupportedClass => "UnsupportedClass",
-                InvalidOffset => "InvalidOffset",
-                Overflow => "Overflow",
-                LimitExceeded => "LimitExceeded",
-                BadStringTable => "BadStringTable",
-                CorruptHeader => "CorruptHeader",
-                InvalidIndex => "InvalidIndex",
-            }
-            Error("\(what): refused with \(v)")
-        },
+        Error(e) => Error(go_refusal(e, what)),
     }
+}
+
+fn go_refusal(e: object.Error, what: String) -> String {
+    let v = match e {
+        Truncated => "Truncated",
+        BadMagic => "BadMagic",
+        UnsupportedClass => "UnsupportedClass",
+        InvalidOffset => "InvalidOffset",
+        Overflow => "Overflow",
+        LimitExceeded => "LimitExceeded",
+        BadStringTable => "BadStringTable",
+        CorruptHeader => "CorruptHeader",
+        InvalidIndex => "InvalidIndex",
+    }
+    "\(what): refused with \(v)"
 }
 
 fn go_same(have: u64, want: u64, what: String) -> Result[(), String] {
@@ -158,8 +160,7 @@ fn go_same(have: u64, want: u64, what: String) -> Result[(), String] {
     Ok(())
 }
 
-fn go_elf_header(b: Bytes, want: GoElfHeader, file: String) -> Result[(), String] {
-    let h = go_ok(elf.parse_header(b, object.default_limits()), "\(file) header")?
+fn go_elf_header(h: elf.Header, want: GoElfHeader, file: String) -> Result[(), String] {
     if h.is_64 != want.is_64 || (h.endian == Little) != want.little {
         return Error("\(file): class or byte order")
     }
@@ -170,15 +171,18 @@ fn go_elf_header(b: Bytes, want: GoElfHeader, file: String) -> Result[(), String
     go_same(h.entry, want.entry, "\(file) entry")
 }
 
-fn go_elf_sections(b: Bytes, want: List[GoSection], file: String) -> Result[(), String] {
-    let limits = object.default_limits()
-    let have = go_ok(elf.parse_sections(b, limits), "\(file) sections")?
+fn go_elf_sections(
+    table: elf.SectionTable,
+    want: List[GoSection],
+    file: String,
+) -> Result[(), String] {
+    let have = elf.section_headers(table)
     go_same(list.len(have), list.len(want), "\(file) section count")?
     for i in 0u64 .. list.len(want) {
         let s = have[i]
         let w = want[i]
         let what = "\(file) section \(i) \(w.name)"
-        let name = go_ok(elf.section_name(b, s, limits), what)?
+        let name = elf.section_name_view(table, i) ?=> |e| go_refusal(e, what)
         if name != w.name {
             return Error("\(what): named \(name)")
         }
@@ -337,8 +341,10 @@ pub fn go_debug_elf_files(suite: Dir) -> Result[(), String] {
     let rows = go_elf_files()
     for r in rows {
         let b = go_elf_bytes(suite, r.file)?
-        go_elf_header(b, r.header, r.file)?
-        go_elf_sections(b, r.sections, r.file)?
+        let table = elf.section_table(b, object.default_limits())
+            ?=> |e| go_refusal(e, "\(r.file) sections")
+        go_elf_header(elf.file_header(table), r.header, r.file)?
+        go_elf_sections(table, r.sections, r.file)?
         go_elf_progs(b, r.progs, r.file)?
         let needed = go_ok(elf.needed_libraries(b, object.default_limits()), "\(r.file) needed")?
         let want: List[String] = match r.needed {

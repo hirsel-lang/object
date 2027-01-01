@@ -268,11 +268,70 @@ fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
     ))
 }
 
+/// A parsed ELF header and its sections in file order. The validated name
+/// table borrows the image. An absent table is empty, so only offset zero resolves.
+pub opaque scoped type SectionTable {
+    header: Header,
+    headers: List[SectionHeader],
+    names: View[Bytes],
+    limit: u64,
+}
+
+pub fn section_table(b: Bytes, limits: object.Limits) -> Result[SectionTable, object.Error] in b {
+    let h = parse_header(b, limits)?
+    let headers = read_sections(b, h, limits)?
+    let names = if h.shstrndx == 0 {
+        list.slice(b, 0, 0)
+    } else {
+        let s = headers[h.shstrndx]
+        list.slice(b, s.offset, s.offset + s.size)
+    }
+    Ok(SectionTable(
+        header: h,
+        headers: take headers,
+        names: view names,
+        limit: limits.max_string_bytes,
+    ))
+}
+
+pub fn file_header(table: SectionTable) -> Header noalloc {
+    table.header
+}
+
+pub fn section_headers(table: SectionTable) -> View[List[SectionHeader]] in table noalloc {
+    view table.headers
+}
+
+/// Look up a section by file index. Validate just the referenced name, as
+/// section_name does, with a fresh string budget for each lookup.
+pub fn section_name_view(
+    table: SectionTable,
+    index: u64,
+) -> Result[View[String], object.Error] in table noalloc {
+    if index >= list.len(table.headers) {
+        return Error(InvalidIndex)
+    }
+    let at = table.headers[index].name_offset
+    if at == 0 {
+        return object.checked_text(table.names, 0, 0)
+    }
+    let mut left = table.limit
+    object.cstring_view(table.names, at, list.len(table.names), mut left)
+}
+
 pub fn parse_sections(
     b: Bytes,
     limits: object.Limits,
 ) -> Result[List[SectionHeader], object.Error] {
     let h = parse_header(b, limits)?
+    read_sections(b, h, limits)
+}
+
+fn read_sections(
+    b: Bytes,
+    h: Header,
+    limits: object.Limits,
+) -> Result[List[SectionHeader], object.Error] {
     let mut out: List[SectionHeader] = list.with_capacity(order.min(h.shnum, 1024))
     let mut ordered = true
     let mut prev_end = 0u64

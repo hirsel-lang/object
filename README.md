@@ -37,6 +37,26 @@ resolves extended section and program counts and the section name index.
 zero stays at index zero. `section_name(input, section, limits)` resolves the
 name through the section string table. `SHT_NOBITS` has no file data.
 
+For repeated reads, `elf.section_table(input, limits)` checks the ELF header,
+section ranges and section-name table once. The result owns the section
+headers and borrows the string table. Use `elf.file_header(table)` for the
+resolved file header and `elf.section_headers(table)` for a read-only view
+in file order. `elf.section_name_view(table, index)` checks the index and
+decodes only that name as UTF-8. Each lookup has its own string budget.
+Clone individual names that need to outlive the table.
+
+```hirsel
+fn names(input: Bytes) -> Result[List[String], obj.Error] {
+    let table = obj.elf.section_table(input, obj.default_limits())?
+    let mut out: List[String] = list.new()
+    for s in obj.elf.section_headers(table) {
+        let name = obj.elf.section_name_view(table, s.index)?
+        list.push(mut out, clone(name))
+    }
+    Ok(take out)
+}
+```
+
 * `parse_symbols(input, symtab, strtab, limits)` accepts `SHT_SYMTAB` and
   `SHT_DYNSYM`. Select the string table at `sections[symtab.link]` after
   checking the index. Extended indices use the linked `SHT_SYMTAB_SHNDX`.

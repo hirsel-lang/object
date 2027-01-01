@@ -158,7 +158,8 @@ fn named(have: String, record: Printed, what: String) -> Result[(), String] {
 
 fn tool_elf(b: Bytes, text: String, file: String) -> Result[(), String] {
     let limits = object.default_limits()
-    let sections = go_ok(elf.parse_sections(b, limits), "\(file) sections")?
+    let table = elf.section_table(b, limits) ?=> |e| go_refusal(e, "\(file) sections")
+    let sections = elf.section_headers(table)
     let want_sections = printed(text, "Section")
     go_same(list.len(sections), list.len(want_sections), "\(file) section count")?
     let mut symbols: List[elf.Symbol] = list.new()
@@ -166,7 +167,8 @@ fn tool_elf(b: Bytes, text: String, file: String) -> Result[(), String] {
         let s = sections[i]
         let w = want_sections[i]
         let what = "\(file) section \(i)"
-        named(go_ok(elf.section_name(b, s, limits), what)?, w, what)?
+        let name = elf.section_name_view(table, i) ?=> |e| go_refusal(e, what)
+        named(name, w, what)?
         agrees(s.kind, w, "Type", what)?
         agrees(s.flags, w, "Flags", what)?
         agrees(s.addr, w, "Address", what)?
@@ -373,11 +375,12 @@ fn read_elf(b: Bytes) -> bool {
     let _ = elf.needed_libraries(b, limits)
     let _ = elf.build_id(b, limits)
     let _ = elf.find_section(b, "absent", limits)
-    let Ok(sections) = elf.parse_sections(b, limits) else {
+    let Ok(table) = elf.section_table(b, limits) else {
         return false
     }
+    let sections = elf.section_headers(table)
     for s in sections {
-        let _ = elf.section_name(b, s, limits)
+        let _ = elf.section_name_view(table, s.index)
         let Ok(body) = elf.section_data(b, s) else {
             fail("a parsed ELF section has unreadable data")
         }
