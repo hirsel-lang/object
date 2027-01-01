@@ -286,6 +286,52 @@ fn elf_bad_ranges() -> Result[(), ()] {
     Ok(())
 }
 
+fn reject_section_name(
+    b: Bytes,
+    s: elf.SectionHeader,
+    limits: object.Limits,
+    expected: object.Error,
+) {
+    rejected(elf.section_name(b, s, limits), expected)
+    rejected(elf.find_section(b, ".text", limits), expected)
+    rejected(elf.parse_sections(b, limits), expected)
+}
+
+@test
+fn elf_section_name_error_order() -> Result[(), ()] {
+    for w in [4u64, 8u64] {
+        for le in [false, true] {
+            let mut b = elf_image(w, le, elf.EM_X86_64)
+            let mut limits = object.default_limits()
+            let sections = result.unwrap(elf.parse_sections(b, limits))
+            let s = sections[2]
+            let p = 128 + 16 + 6 * w
+            check(elf.section_name(b, s, limits) == Ok(".text"), "section name")
+            limits.max_string_bytes = 63
+            let mut supplied = sections[1]
+            supplied.offset = 1200
+            rejected(elf.parse_symbols(b, sections[4], supplied, limits), LimitExceeded)
+            reject_section_name(b, s, limits, LimitExceeded)
+            put(mut b, p + 8 + 2 * w, w, 1140, le)
+            reject_section_name(b, s, limits, Truncated)
+            put(mut b, p + 4, 4, elf.SHT_PROGBITS, le)
+            put(mut b, p + 8 + 2 * w, w, 1200, le)
+            reject_section_name(b, s, limits, InvalidOffset)
+            put(mut b, p + 4, 4, elf.SHT_NOBITS, le)
+            reject_section_name(b, s, limits, BadStringTable)
+            put(mut b, p + 8 + 2 * w, w, 768, le)
+            put(mut b, p + 4, 4, elf.SHT_STRTAB, le)
+            limits.max_string_bytes = 64
+            b[831] = 1
+            reject_section_name(b, s, limits, BadStringTable)
+            check(elf.section_name(b, sections[0], limits) == Ok(""), "zero name offset")
+            b[6] = 0
+            rejected(elf.section_name(b, sections[0], limits), CorruptHeader)
+        }
+    }
+    Ok(())
+}
+
 @test
 fn elf_bad_tables() -> Result[(), ()] {
     let mut b = elf_image(8, true, 62)

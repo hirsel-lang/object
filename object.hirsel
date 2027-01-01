@@ -67,13 +67,15 @@ pub fn sniff(input: Bytes) -> Kind {
 
 /// Return the exclusive end of a table, checking arithmetic before indexing.
 pub fn extent(input: Bytes, at: u64, count: u64, width: u64) -> Result[u64, Error] {
-    if count != 0 && width > (0xffffffffffffffff - at) / count {
+    let Some(size) = int.checked_mul(count, width) else {
+        return Error(Overflow)
+    }
+    let Some(end) = int.checked_add(at, size) else {
         return Error(Overflow)
     }
     if at > list.len(input) {
         return Error(InvalidOffset)
     }
-    let end = at + count * width
     if end > list.len(input) {
         return Error(Truncated)
     }
@@ -97,20 +99,31 @@ pkg fn cstring_view(
     end: u64,
     mut left: u64,
 ) -> Result[View[String], Error] in input noalloc {
-    let z = cstring_end(input, at, end, mut left)?
-    match string.view_utf8(list.slice(input, at, z)) {
+    if end > list.len(input) {
+        return Error(BadStringTable)
+    }
+    let z = cstring_end(list.slice(input, 0, end), at, mut left)?
+    checked_text(input, at, z)
+}
+
+pkg fn checked_text(
+    input: Bytes,
+    at: u64,
+    end: u64,
+) -> Result[View[String], Error] in input noalloc {
+    match string.view_utf8(list.slice(input, at, end)) {
         Some(text) => Ok(text),
         None => Error(BadStringTable),
     }
 }
 
-pkg fn cstring_end(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[u64, Error] noalloc {
-    if at >= end || end > list.len(input) {
+pkg fn cstring_end(input: Bytes, at: u64, mut left: u64) -> Result[u64, Error] noalloc {
+    let end = list.len(input)
+    if at >= end {
         return Error(BadStringTable)
     }
-    let stop = at + order.min(end - at, left)
     let mut start = at
-    if stop - at >= 32 {
+    if end - at >= 32 && left >= 32 {
         let head: Simd[u8, 32] = list.lanes(input, at)
         let matches = simd.bitmask(simd.eq(head, simd.splat(0u8)))
         if matches != 0 {
@@ -120,6 +133,7 @@ pkg fn cstring_end(input: Bytes, at: u64, end: u64, mut left: u64) -> Result[u64
         }
         start += 32
     }
+    let stop = at + order.min(end - at, left)
     let Some(z) = list.find_byte(input, start, stop, 0) else {
         if stop < end {
             return Error(LimitExceeded)

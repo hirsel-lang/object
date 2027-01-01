@@ -23,6 +23,13 @@ fn ranges() -> Result[(), ()] {
     check(object.extent(b"xy", 3, 0, 1) == Error(InvalidOffset), "bad start")
     check(object.extent(b"", 0xffffffffffffffff, 1, 1) == Error(Overflow), "sum")
     check(object.extent(b"", 0, 0x8000000000000000, 2) == Error(Overflow), "product")
+    check(object.extent(b"xy", 2, 0xffffffffffffffff, 0) == Ok(2), "zero stride")
+    check(object.extent(b"xy", 2, 0, 0xffffffffffffffff) == Ok(2), "empty table")
+    check(object.extent(b"xy", 3, 0xffffffffffffffff, 1) == Error(Overflow), "sum before offset")
+    check(
+        object.extent(b"xy", 3, 0xffffffffffffffff, 2) == Error(Overflow),
+        "product before offset",
+    )
     Ok(())
 }
 

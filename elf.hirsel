@@ -121,16 +121,46 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     if list.len(b) < size {
         return Error(Truncated)
     }
-    if b[6] != 1 || word(b, 20, e) != 1 || half(b, tail + 4, e) != size {
-        return Error(CorruptHeader)
+    let (
+        phoff,
+        shoff,
+        phentsize,
+        raw_phnum,
+        shentsize,
+        raw_shnum,
+        raw_names,
+    ): (u64, u64, u64, u64, u64, u64, u64) = if big && e == Little {
+        let sizes: u64 = list.word_le(b, 52)
+        if b[6] != 1 || word_le(b, 20) != 1 || (sizes & 0xffff) != size {
+            return Error(CorruptHeader)
+        }
+        let counts = word_le(b, 60)
+        (
+            list.word_le(b, 32),
+            list.word_le(b, 40),
+            (sizes >> 16) & 0xffff,
+            (sizes >> 32) & 0xffff,
+            sizes >> 48,
+            counts & 0xffff,
+            counts >> 16,
+        )
+    } else {
+        if b[6] != 1 || word(b, 20, e) != 1 || half(b, tail + 4, e) != size {
+            return Error(CorruptHeader)
+        }
+        (
+            field(b, 24 + w, e, big),
+            field(b, 24 + 2 * w, e, big),
+            half(b, tail + 6, e),
+            half(b, tail + 8, e),
+            half(b, tail + 10, e),
+            half(b, tail + 12, e),
+            half(b, tail + 14, e),
+        )
     }
-    let phoff = field(b, 24 + w, e, big)
-    let shoff = field(b, 24 + 2 * w, e, big)
-    let phentsize = half(b, tail + 6, e)
-    let mut phnum = half(b, tail + 8, e)
-    let shentsize = half(b, tail + 10, e)
-    let mut shnum = half(b, tail + 12, e)
-    let mut names = half(b, tail + 14, e)
+    let mut phnum = raw_phnum
+    let mut shnum = raw_shnum
+    let mut names = raw_names
     if shoff != 0 {
         if shoff < size || shentsize < 16 + 6 * w {
             return Error(CorruptHeader)
@@ -187,18 +217,32 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     ))
 }
 
+fn section_span(b: Bytes, h: Header, p: u64) -> Result[(u64, u64, u64), object.Error] {
+    let (kind, offset, size): (u64, u64, u64) = if h.is_64 && h.endian == Little {
+        (word_le(b, p + 4), list.word_le(b, p + 24), list.word_le(b, p + 32))
+    } else {
+        let w = width(h)
+        let e = h.endian
+        (
+            word(b, p + 4, e),
+            field(b, p + 8 + 2 * w, e, h.is_64),
+            field(b, p + 8 + 3 * w, e, h.is_64),
+        )
+    }
+    if kind != SHT_NOBITS && kind != SHT_NULL {
+        let _ = object.extent(b, offset, size, 1)?
+    }
+    Ok((kind, offset, size))
+}
+
 fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
     if i >= h.shnum {
         return Error(InvalidIndex)
     }
     let p = h.shoff + h.shentsize * i
+    let (kind, offset, size) = section_span(b, h, p)?
     if h.is_64 && h.endian == Little {
-        let kind = word_le(b, p + 4)
-        let offset: u64 = list.word_le(b, p + 24)
-        let size: u64 = list.word_le(b, p + 32)
-        if kind != SHT_NOBITS && kind != SHT_NULL {
-            let _ = object.extent(b, offset, size, 1)?
-        }
+        let refs: u64 = list.word_le(b, p + 40)
         return Ok(SectionHeader(
             index: i,
             name_offset: word_le(b, p),
@@ -207,20 +251,14 @@ fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
             addr: list.word_le(b, p + 16),
             offset: offset,
             size: size,
-            link: word_le(b, p + 40),
-            info: word_le(b, p + 44),
+            link: refs & 0xffffffff,
+            info: refs >> 32,
             addralign: list.word_le(b, p + 48),
             entsize: list.word_le(b, p + 56),
         ))
     }
     let e = h.endian
     let w = width(h)
-    let kind = word(b, p + 4, e)
-    let offset = field(b, p + 8 + 2 * w, e, h.is_64)
-    let size = field(b, p + 8 + 3 * w, e, h.is_64)
-    if kind != SHT_NOBITS && kind != SHT_NULL {
-        let _ = object.extent(b, offset, size, 1)?
-    }
     Ok(SectionHeader(
         index: i,
         name_offset: word(b, p, e),
@@ -247,7 +285,7 @@ pub fn parse_sections(
     for i in 0u64 .. h.shnum {
         let s = section(b, h, i)?
         if i != 0 && i == h.shstrndx {
-            validate_strings(b, s, limits)?
+            check_bounded_strings(b, s.kind, s.offset, s.size, limits)?
         }
         if ordered && s.kind != SHT_NOBITS && s.kind != SHT_NULL && s.size != 0 {
             if s.offset < prev_end {
@@ -354,17 +392,47 @@ pub fn section_data(b: Bytes, s: SectionHeader) -> Result[Bytes, object.Error] {
 }
 
 fn validate_strings(b: Bytes, s: SectionHeader, limits: object.Limits) -> Result[(), object.Error] {
-    if s.kind != SHT_STRTAB {
-        return Error(BadStringTable)
-    }
-    if s.size > limits.max_string_bytes {
-        return Error(LimitExceeded)
-    }
+    check_string_table(s.kind, s.size, limits)?
     let end = object.extent(b, s.offset, s.size, 1)?
-    if s.size != 0 && (b[s.offset] != 0 || b[end - 1] != 0) {
+    string_boundaries(b, s.offset, end)
+}
+
+fn string_boundaries(b: Bytes, start: u64, end: u64) -> Result[(), object.Error] {
+    if start != end && (b[start] != 0 || b[end - 1] != 0) {
         return Error(BadStringTable)
     }
     Ok(())
+}
+
+fn check_bounded_strings(
+    b: Bytes,
+    kind: u64,
+    start: u64,
+    size: u64,
+    limits: object.Limits,
+) -> Result[(), object.Error] {
+    check_string_table(kind, size, limits)?
+    string_boundaries(b, start, start + size)
+}
+
+fn check_string_table(kind: u64, size: u64, limits: object.Limits) -> Result[(), object.Error] {
+    if kind != SHT_STRTAB {
+        return Error(BadStringTable)
+    }
+    if size > limits.max_string_bytes {
+        return Error(LimitExceeded)
+    }
+    Ok(())
+}
+
+fn section_names(b: Bytes, h: Header, limits: object.Limits) -> Result[(u64, u64), object.Error] {
+    if h.shstrndx >= h.shnum {
+        return Error(InvalidIndex)
+    }
+    let p = h.shoff + h.shentsize * h.shstrndx
+    let (kind, start, size) = section_span(b, h, p)?
+    check_bounded_strings(b, kind, start, size, limits)?
+    Ok((start, size))
 }
 
 fn text(b: Bytes, s: SectionHeader, n: u64, mut left: u64) -> Result[String, object.Error] {
@@ -386,10 +454,12 @@ pub fn section_name(
     if s.name_offset == 0 {
         return Ok("")
     }
-    let names = section(b, h, h.shstrndx)?
-    validate_strings(b, names, limits)?
+    let (start, size) = section_names(b, h, limits)?
+    if s.name_offset >= size {
+        return Error(BadStringTable)
+    }
     let mut left = limits.max_string_bytes
-    text(b, names, s.name_offset, mut left)
+    object.cstring(b, start + s.name_offset, start + size, mut left)
 }
 
 pub fn find_section(
@@ -401,30 +471,20 @@ pub fn find_section(
     if h.shstrndx == 0 {
         return Ok(None())
     }
-    let names = section(b, h, h.shstrndx)?
-    validate_strings(b, names, limits)?
+    let (str_start, size) = section_names(b, h, limits)?
     let mut left = limits.max_string_bytes
-    let str_start = names.offset
-    let str_end = str_start + names.size
+    let str_end = str_start + size
     let e = h.endian
-    let w = width(h)
-    let off_delta = 8 + 2 * w
-    let size_delta = 8 + 3 * w
     for i in 1u64 .. h.shnum {
         let p = h.shoff + h.shentsize * i
-        let kind = word(b, p + 4, e)
-        if kind != SHT_NOBITS && kind != SHT_NULL {
-            let offset = field(b, p + off_delta, e, h.is_64)
-            let size = field(b, p + size_delta, e, h.is_64)
-            let _ = object.extent(b, offset, size, 1)?
-        }
+        let _ = section_span(b, h, p)?
         let name_offset = word(b, p, e)
         if name_offset == 0 {
             if name == "" {
                 return Ok(Some(section(b, h, i)?))
             }
         } else {
-            if name_offset >= names.size {
+            if name_offset >= size {
                 return Error(BadStringTable)
             }
             if object.cstring_view(b, str_start + name_offset, str_end, mut left)? == name {

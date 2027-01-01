@@ -177,12 +177,11 @@ fn walk_symbols[T](
     let e = h.endian
     let mut xbase: Option[u64] = None()
     let mut left = limits.max_string_bytes
-    let str_start = strtab.offset
-    let str_end = str_start + strtab.size
+    let strings = list.slice(b, strtab.offset, strtab.offset + strtab.size)
     let base = symtab.offset
     let empty = ""
     let text: Option[View[String]] = if strtab.size / 32 < count {
-        string.view_utf8(list.slice(b, str_start, str_end))
+        string.view_utf8(strings)
     } else {
         None
     }
@@ -242,17 +241,14 @@ fn walk_symbols[T](
         let sym_name = if name == 0 {
             view empty
         } else {
-            if name >= strtab.size {
-                return Error(BadStringTable)
-            }
+            let end = object.cstring_end(strings, name, mut left)?
             if let Some(valid) = text {
-                let end = object.cstring_end(b, str_start + name, str_end, mut left)?
                 if !string.is_boundary(valid, name) {
                     return Error(BadStringTable)
                 }
-                string.slice(valid, name, end - str_start)
+                string.slice(valid, name, end)
             } else {
-                object.cstring_view(b, str_start + name, str_end, mut left)?
+                object.checked_text(strings, name, end)?
             }
         }
         visit(
