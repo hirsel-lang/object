@@ -254,6 +254,42 @@ fn elf_visitor_validates_before_delivery() -> Result[(), ()] {
 }
 
 @test
+fn elf_symbol_terminator_and_budget_edges() -> Result[(), ()] {
+    let mut b = elf_image(8, true, elf.EM_X86_64)
+    let mut limits = object.default_limits()
+    let sections = result.unwrap(elf.parse_sections(b, limits))
+    let mut symbols = sections[4]
+    symbols.offset = 1040
+    symbols.size = 72
+    b[1064] = 1
+    b[1088] = 1
+    let mut strings = sections[1]
+    for n in [30u64, 31u64, 32u64, 33u64, 63u64, 64u64, 65u64] {
+        strings.size = n + 2
+        for j in 0u64 .. n {
+            b[769 + j] = 97
+        }
+        b[769 + n] = 0
+        limits.max_string_bytes = 2 * (n + 1)
+        let mut names: List[String] = list.new()
+        result.unwrap(elf.visit_symbols(b, symbols, strings, limits, mut names, remember_name))
+        let retained = result.unwrap(elf.parse_symbols(b, symbols, strings, limits))
+        check(
+            list.len(names) == 3
+                && names[0] == ""
+                && names[1] == names[2]
+                && string.as_bytes(names[1]) == list.slice(b, 769, 769 + n)
+                && retained[1].name == names[1]
+                && retained[2].name == names[2],
+            "name ended at the wrong byte",
+        )
+        limits.max_string_bytes -= 1
+        symbol_failure(b, symbols, strings, limits, ["", clone(names[1])], LimitExceeded)
+    }
+    Ok(())
+}
+
+@test
 fn elf_bad_headers() -> Result[(), ()] {
     let mut b = elf_image(8, true, 62)
     let l = object.default_limits()
@@ -261,8 +297,11 @@ fn elf_bad_headers() -> Result[(), ()] {
         rejected(elf.parse_header(list.slice(b, 0, i), l), Truncated)
     }
     b[4] = 9
+    b[5] = 9
     rejected(elf.parse_header(b, l), UnsupportedClass)
     b[4] = 2
+    rejected(elf.parse_header(list.slice(b, 0, 6), l), CorruptHeader)
+    b[5] = 1
     put(mut b, 62, 2, 10, true)
     rejected(elf.parse_header(b, l), InvalidIndex)
     put(mut b, 62, 2, 1, true)

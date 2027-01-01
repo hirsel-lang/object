@@ -178,7 +178,8 @@ fn walk_symbols[T](
     let mut xbase: Option[u64] = None()
     let mut left = limits.max_string_bytes
     let strings = list.slice(b, strtab.offset, strtab.offset + strtab.size)
-    let base = symtab.offset
+    let mut p = symtab.offset
+    let chunk_limit = int.saturating_sub(strtab.size, 31u64)
     let empty = ""
     let text: Option[View[String]] = if strtab.size / 32 < count {
         string.view_utf8(strings)
@@ -194,7 +195,6 @@ fn walk_symbols[T](
     let is_64 = h.is_64
     let little64 = is_64 && e == Little
     for i in 0u64 .. count {
-        let p = base + i * stride
         let (
             name,
             st_info,
@@ -203,6 +203,7 @@ fn walk_symbols[T](
             value,
             size,
         ): (u64, u8, u8, u64, u64, u64) = if little64 {
+            let size: u64 = list.word_le(b, p + 16)
             let head: u64 = list.word_le(b, p)
             (
                 head & 0xffffffff,
@@ -210,7 +211,7 @@ fn walk_symbols[T](
                 int.truncate(head >> 40),
                 head >> 48,
                 list.word_le(b, p + 8),
-                list.word_le(b, p + 16),
+                size,
             )
         } else {
             let info = p + info_delta
@@ -223,6 +224,7 @@ fn walk_symbols[T](
                 field(b, p + 2 * w, e, is_64),
             )
         }
+        p += stride
         let mut index = raw_index
         if index == SHN_XINDEX {
             if xbase == None() {
@@ -235,13 +237,26 @@ fn walk_symbols[T](
             if index >= h.shnum {
                 return Error(InvalidIndex)
             }
-        } else if index < 0xff00 && index != 0 && index >= h.shnum {
+        } else if index >= h.shnum && index < 0xff00 && index != 0 {
             return Error(InvalidIndex)
         }
         let sym_name = if name == 0 {
             view empty
         } else {
-            let end = object.cstring_end(strings, name, mut left)?
+            let end = if name < chunk_limit && left >= 32 {
+                let head: Simd[u8, 32] = list.lanes(strings, name)
+                let matches = simd.bitmask(simd.eq(head, simd.splat(0u8)))
+                if matches != 0 {
+                    let n: u64 = int.widen(int.trailing_zeros(matches))
+                    left -= n + 1
+                    name + n
+                } else {
+                    left -= 32
+                    object.cstring_end(strings, name + 32, mut left)?
+                }
+            } else {
+                object.cstring_end(strings, name, mut left)?
+            }
             if let Some(valid) = text {
                 if !string.is_boundary(valid, name) {
                     return Error(BadStringTable)

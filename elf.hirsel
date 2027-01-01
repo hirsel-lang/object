@@ -99,25 +99,19 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     if magic != 0x7f454c46 {
         return Error(BadMagic)
     }
-    if b[4] != 1 && b[4] != 2 {
-        return Error(UnsupportedClass)
+    let format: u16 = list.word_le(b, 4)
+    let (is_64, e, w, tail, size): (bool, object.Endian, u64, u64, u64) = match format {
+        0x0102 => (true, Little, 8, 48, 64),
+        0x0101 => (false, Little, 4, 36, 52),
+        0x0202 => (true, Big, 8, 48, 64),
+        0x0201 => (false, Big, 4, 36, 52),
+        _ => {
+            if b[4] != 1 && b[4] != 2 {
+                return Error(UnsupportedClass)
+            }
+            return Error(CorruptHeader)
+        },
     }
-    if b[5] != 1 && b[5] != 2 {
-        return Error(CorruptHeader)
-    }
-    let big = b[4] == 2
-    let e: object.Endian = if b[5] == 1 {
-        Little
-    } else {
-        Big
-    }
-    let w: u64 = if big {
-        8
-    } else {
-        4
-    }
-    let tail = 24 + 3 * w
-    let size = tail + 16
     if list.len(b) < size {
         return Error(Truncated)
     }
@@ -129,7 +123,7 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
         shentsize,
         raw_shnum,
         raw_names,
-    ): (u64, u64, u64, u64, u64, u64, u64) = if big && e == Little {
+    ): (u64, u64, u64, u64, u64, u64, u64) = if format == 0x0102 {
         let sizes: u64 = list.word_le(b, 52)
         if b[6] != 1 || word_le(b, 20) != 1 || (sizes & 0xffff) != size {
             return Error(CorruptHeader)
@@ -149,8 +143,8 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
             return Error(CorruptHeader)
         }
         (
-            field(b, 24 + w, e, big),
-            field(b, 24 + 2 * w, e, big),
+            field(b, 24 + w, e, is_64),
+            field(b, 24 + 2 * w, e, is_64),
             half(b, tail + 6, e),
             half(b, tail + 8, e),
             half(b, tail + 10, e),
@@ -170,7 +164,7 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
             return Error(CorruptHeader)
         }
         if shnum == 0 {
-            shnum = field(b, shoff + 8 + 3 * w, e, big)
+            shnum = field(b, shoff + 8 + 3 * w, e, is_64)
             if shnum == 0 {
                 return Error(CorruptHeader)
             }
@@ -199,12 +193,12 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     }
     Ok(Header(
         endian: e,
-        is_64: big,
+        is_64: is_64,
         osabi: b[7],
         abi_version: b[8],
         file_type: half(b, 16, e),
         machine: half(b, 18, e),
-        entry: field(b, 24, e, big),
+        entry: field(b, 24, e, is_64),
         phoff: phoff,
         shoff: shoff,
         flags: word(b, tail, e),
