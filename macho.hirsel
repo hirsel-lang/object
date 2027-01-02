@@ -142,32 +142,6 @@ pub type Image {
     dysymtab: Option[Dysymtab],
 }
 
-fn half(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    let n: u16 = if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-    int.widen(n)
-}
-
-fn word(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    let n: u32 = if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-    int.widen(n)
-}
-
-fn wide(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-}
-
 pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], object.Error] {
     if list.len(b) < 8 {
         return Error(Truncated)
@@ -181,7 +155,7 @@ pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], objec
     } else {
         Little
     }
-    let n = word(b, 4, e)
+    let n = object.word(b, 4, e)
     if n == 0 {
         return Error(CorruptHeader)
     }
@@ -200,31 +174,31 @@ pub fn parse_fat(b: Bytes, limits: object.Limits) -> Result[List[FatArch], objec
     for i in 0u64 .. n {
         let p = 8 + i * stride
         let offset = if stride == 20 {
-            word(b, p + 8, e)
+            object.word(b, p + 8, e)
         } else {
-            wide(b, p + 8, e)
+            object.wide(b, p + 8, e)
         }
         let size = if stride == 20 {
-            word(b, p + 12, e)
+            object.word(b, p + 12, e)
         } else {
-            wide(b, p + 16, e)
+            object.wide(b, p + 16, e)
         }
         let align = if stride == 20 {
-            word(b, p + 16, e)
+            object.word(b, p + 16, e)
         } else {
-            word(b, p + 24, e)
+            object.word(b, p + 24, e)
         }
         if size == 0 || offset < end || align >= 64 || (offset >> align) << align != offset {
             return Error(InvalidOffset)
         }
         let _ = object.extent(b, offset, size, 1)?
-        list.push(mut cpus, wide(b, p, e))
+        list.push(mut cpus, object.wide(b, p, e))
         list.push(mut sorted, i)
         list.push(
             mut out,
             FatArch(
-                cpu_type: word(b, p, e),
-                cpu_subtype: word(b, p + 4, e),
+                cpu_type: object.word(b, p, e),
+                cpu_subtype: object.word(b, p + 4, e),
                 offset: offset,
                 size: size,
                 align: align,
@@ -274,8 +248,8 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     } else {
         Little
     }
-    let n = word(b, 16, e)
-    let size = word(b, 20, e)
+    let n = object.word(b, 16, e)
+    let size = object.word(b, 20, e)
     if n > limits.max_load_commands {
         return Error(LimitExceeded)
     }
@@ -287,13 +261,13 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
     }
     Ok(Header(
         endian: e,
-        cpu_type: word(b, 4, e),
-        cpu_subtype: word(b, 8, e),
-        file_type: word(b, 12, e),
+        cpu_type: object.word(b, 4, e),
+        cpu_subtype: object.word(b, 8, e),
+        file_type: object.word(b, 12, e),
         ncmds: n,
         sizeofcmds: size,
-        flags: word(b, 24, e),
-        reserved: word(b, 28, e),
+        flags: object.word(b, 24, e),
+        reserved: object.word(b, 28, e),
     ))
 }
 
@@ -348,7 +322,7 @@ fn segment(
     }
     let p = c.offset
     let e = h.endian
-    let n = word(b, p + 64, e)
+    let n = object.word(b, p + 64, e)
     if n > scan.sections_left {
         return Error(LimitExceeded)
     }
@@ -356,8 +330,8 @@ fn segment(
     if 72 + 80 * n != c.cmdsize {
         return Error(CorruptHeader)
     }
-    let fileoff = wide(b, p + 40, e)
-    let filesize = wide(b, p + 48, e)
+    let fileoff = object.wide(b, p + 40, e)
+    let filesize = object.wide(b, p + 48, e)
     let end = object.extent(b, fileoff, filesize, 1)?
     // A dSYM keeps the sizes of code and data that only its image holds.
     let elsewhere = h.file_type == MH_DSYM && filesize == 0
@@ -368,9 +342,9 @@ fn segment(
     }
     for i in 0u64 .. n {
         let q = p + 72 + 80 * i
-        let offset = word(b, q + 48, e)
-        let size = wide(b, q + 40, e)
-        let flags = word(b, q + 64, e)
+        let offset = object.word(b, q + 48, e)
+        let size = object.wide(b, q + 40, e)
+        let flags = object.word(b, q + 64, e)
         if !virtual_only(flags) && size != 0 && !(elsewhere && offset == 0) {
             let stop = object.extent(b, offset, size, 1)?
             if offset < fileoff || stop > end || offset < 32 + h.sizeofcmds {
@@ -384,8 +358,8 @@ fn segment(
             }
             scan.run_end = stop
         }
-        let reloff = word(b, q + 56, e)
-        let nreloc = word(b, q + 60, e)
+        let reloff = object.word(b, q + 56, e)
+        let nreloc = object.word(b, q + 60, e)
         if nreloc != 0 {
             let _ = object.extent(b, reloff, nreloc, 8)?
         }
@@ -397,16 +371,16 @@ fn segment(
         let section = Section64(
             sectname: clone(sectname),
             segname: clone(segname),
-            addr: wide(b, q + 32, e),
+            addr: object.wide(b, q + 32, e),
             size: size,
             offset: offset,
-            align: word(b, q + 52, e),
+            align: object.word(b, q + 52, e),
             reloff: reloff,
             nreloc: nreloc,
             flags: flags,
-            reserved1: word(b, q + 68, e),
-            reserved2: word(b, q + 72, e),
-            reserved3: word(b, q + 76, e),
+            reserved1: object.word(b, q + 68, e),
+            reserved2: object.word(b, q + 72, e),
+            reserved3: object.word(b, q + 76, e),
         )
         if scan.collect {
             list.push(mut sections, take section)
@@ -420,13 +394,13 @@ fn segment(
             mut segments,
             Segment64(
                 name: clone(name),
-                vmaddr: wide(b, p + 24, e),
-                vmsize: wide(b, p + 32, e),
+                vmaddr: object.wide(b, p + 24, e),
+                vmsize: object.wide(b, p + 32, e),
                 fileoff: fileoff,
                 filesize: filesize,
-                maxprot: word(b, p + 56, e),
-                initprot: word(b, p + 60, e),
-                flags: word(b, p + 68, e),
+                maxprot: object.word(b, p + 56, e),
+                initprot: object.word(b, p + 60, e),
+                flags: object.word(b, p + 68, e),
                 sections: take sections,
             ),
         )

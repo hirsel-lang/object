@@ -457,7 +457,7 @@ pub fn damaged_files(suite: Dir) -> Result[(), String] {
         let mut b = tool_file(suite, file)?
         let n = list.len(b)
         let words: Inline[u64, 7] = [0, 1, 0x7fffffff, 0x80000000, 0xffffffff, n, n - 1]
-        for word in 0u64 .. order.min(n, 4096) / 4 {
+        for word in 0u64 .. n / 4 {
             let p = 4 * word
             let kept = clone(list.slice(b, p, p + 4))
             for value in words {

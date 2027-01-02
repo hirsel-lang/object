@@ -216,10 +216,10 @@ fn walk_symbols[T](
         } else {
             let info = p + info_delta
             (
-                word(b, p, e),
+                object.word(b, p, e),
                 b[info],
                 b[info + 1],
-                half(b, info + 2, e),
+                object.half(b, info + 2, e),
                 field(b, p + w, e, is_64),
                 field(b, p + 2 * w, e, is_64),
             )
@@ -233,7 +233,7 @@ fn walk_symbols[T](
             let Some(xb) = xbase else {
                 return Error(InvalidIndex)
             }
-            index = word(b, xb + 4 * i, e)
+            index = object.word(b, xb + 4 * i, e)
             if index >= h.shnum {
                 return Error(InvalidIndex)
             }
@@ -345,7 +345,7 @@ pub fn parse_relocations(
         let p = base + i * stride
         let info = if mips64_little {
             // This ABI stores a little-endian symbol word, then four single type bytes.
-            (word(b, p + 8, Little) << 32) | word(b, p + 12, Big)
+            (object.word(b, p + 8, Little) << 32) | object.word(b, p + 12, Big)
         } else if is_64 {
             if is_le {
                 list.word_le(b, p + 8)
@@ -353,7 +353,7 @@ pub fn parse_relocations(
                 list.word_be(b, p + 8)
             }
         } else if is_le {
-            word_le(b, p + 4)
+            object.word_le(b, p + 4)
         } else {
             let raw: u32 = list.word_be(b, p + 4)
             int.widen(raw)
@@ -385,7 +385,7 @@ pub fn parse_relocations(
                 list.word_be(b, p)
             }
         } else if is_le {
-            word_le(b, p)
+            object.word_le(b, p)
         } else {
             let raw: u32 = list.word_be(b, p)
             int.widen(raw)

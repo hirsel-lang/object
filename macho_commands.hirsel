@@ -12,11 +12,6 @@ const WANT_BUILDS: u64 = 32
 
 const WANT_ALL: u64 = 63
 
-fn word_le(b: Bytes, p: u64) -> u64 {
-    let n: u32 = list.word_le(b, p)
-    int.widen(n)
-}
-
 fn dylib(cmd: u64) -> bool {
     cmd == LC_LOAD_DYLIB
         || cmd == LC_ID_DYLIB
@@ -34,7 +29,7 @@ fn validate_build(
     if c.cmdsize < 24 {
         return Error(CorruptHeader)
     }
-    let n = word(b, c.offset + 20, e)
+    let n = object.word(b, c.offset + 20, e)
     if n > tools_left {
         return Error(LimitExceeded)
     }
@@ -57,13 +52,16 @@ fn build(
     for i in 0u64 .. n {
         list.push(
             mut tools,
-            BuildTool(tool: word(b, p + 24 + 8 * i, e), version: word(b, p + 28 + 8 * i, e)),
+            BuildTool(
+                tool: object.word(b, p + 24 + 8 * i, e),
+                version: object.word(b, p + 28 + 8 * i, e),
+            ),
         )
     }
     Ok(BuildVersion(
-        platform: word(b, p + 8, e),
-        minos: word(b, p + 12, e),
-        sdk: word(b, p + 16, e),
+        platform: object.word(b, p + 8, e),
+        minos: object.word(b, p + 12, e),
+        sdk: object.word(b, p + 16, e),
         tools: take tools,
     ))
 }
@@ -76,10 +74,10 @@ fn symbol_table(
 ) -> Result[Symtab, object.Error] {
     let e = h.endian
     let t = Symtab(
-        symoff: word(b, p + 8, e),
-        nsyms: word(b, p + 12, e),
-        stroff: word(b, p + 16, e),
-        strsize: word(b, p + 20, e),
+        symoff: object.word(b, p + 8, e),
+        nsyms: object.word(b, p + 12, e),
+        stroff: object.word(b, p + 16, e),
+        strsize: object.word(b, p + 20, e),
     )
     if t.nsyms > limits.max_symbols || t.strsize > limits.max_string_bytes {
         return Error(LimitExceeded)
@@ -103,12 +101,12 @@ fn check_table(
     width: u64,
     limits: object.Limits,
 ) -> Result[(), object.Error] {
-    let n = word(b, p + 4, e)
+    let n = object.word(b, p + 4, e)
     if n > limits.max_symbols {
         return Error(LimitExceeded)
     }
     if n != 0 {
-        let _ = object.extent(b, word(b, p, e), n, width)?
+        let _ = object.extent(b, object.word(b, p, e), n, width)?
     }
     Ok(())
 }
@@ -121,7 +119,7 @@ fn dynamic_table(
     limits: object.Limits,
 ) -> Result[Dysymtab, object.Error] {
     for i in 0u64 .. 3 {
-        if word(b, p + 8 + i * 8, e) + word(b, p + 12 + i * 8, e) > sym.nsyms {
+        if object.word(b, p + 8 + i * 8, e) + object.word(b, p + 12 + i * 8, e) > sym.nsyms {
             return Error(InvalidIndex)
         }
     }
@@ -133,14 +131,14 @@ fn dynamic_table(
     check_table(b, e, p + 64, 8, limits)?
     check_table(b, e, p + 72, 8, limits)?
     Ok(Dysymtab(
-        ilocalsym: word(b, p + 8, e),
-        nlocalsym: word(b, p + 12, e),
-        iextdefsym: word(b, p + 16, e),
-        nextdefsym: word(b, p + 20, e),
-        iundefsym: word(b, p + 24, e),
-        nundefsym: word(b, p + 28, e),
-        indirectsymoff: word(b, p + 56, e),
-        nindirectsyms: word(b, p + 60, e),
+        ilocalsym: object.word(b, p + 8, e),
+        nlocalsym: object.word(b, p + 12, e),
+        iextdefsym: object.word(b, p + 16, e),
+        nextdefsym: object.word(b, p + 20, e),
+        iundefsym: object.word(b, p + 24, e),
+        nundefsym: object.word(b, p + 28, e),
+        indirectsymoff: object.word(b, p + 56, e),
+        nindirectsyms: object.word(b, p + 60, e),
     ))
 }
 
@@ -232,14 +230,14 @@ fn scan_commands(
             return Error(CorruptHeader)
         }
         let cmd = if is_le {
-            word_le(b, p)
+            object.word_le(b, p)
         } else {
-            word(b, p, e)
+            object.word(b, p, e)
         }
         let size = if is_le {
-            word_le(b, p + 4)
+            object.word_le(b, p + 4)
         } else {
-            word(b, p + 4, e)
+            object.word(b, p + 4, e)
         }
         if size < 8 || size % 8 != 0 || size > end - p {
             return Error(CorruptHeader)
@@ -278,9 +276,9 @@ fn scan_commands(
                 return Error(CorruptHeader)
             }
             let at = if is_le {
-                word_le(b, p + 8)
+                object.word_le(b, p + 8)
             } else {
-                word(b, p + 8, e)
+                object.word(b, p + 8, e)
             }
             if at < minimum || at >= size {
                 return Error(InvalidOffset)
@@ -297,19 +295,19 @@ fn scan_commands(
                         cmd: cmd,
                         name: clone(name),
                         timestamp: if is_le {
-                            word_le(b, p + 12)
+                            object.word_le(b, p + 12)
                         } else {
-                            word(b, p + 12, e)
+                            object.word(b, p + 12, e)
                         },
                         current_version: if is_le {
-                            word_le(b, p + 16)
+                            object.word_le(b, p + 16)
                         } else {
-                            word(b, p + 16, e)
+                            object.word(b, p + 16, e)
                         },
                         compatibility_version: if is_le {
-                            word_le(b, p + 20)
+                            object.word_le(b, p + 20)
                         } else {
-                            word(b, p + 20, e)
+                            object.word(b, p + 20, e)
                         },
                     ),
                 )
@@ -431,7 +429,7 @@ pub fn parse_symbols(b: Bytes, limits: object.Limits) -> Result[List[Symbol64], 
     }
     for i in 0u64 .. t.nsyms {
         let p = symoff + i * 16
-        let n = word(b, p, e)
+        let n = object.word(b, p, e)
         let name = if n == 0 {
             ""
         } else {
@@ -447,8 +445,8 @@ pub fn parse_symbols(b: Bytes, limits: object.Limits) -> Result[List[Symbol64], 
                 strx: n,
                 kind: b[p + 4],
                 sect: b[p + 5],
-                desc: half(b, p + 6, e),
-                value: wide(b, p + 8, e),
+                desc: object.half(b, p + 6, e),
+                value: object.wide(b, p + 8, e),
             ),
         )
     }

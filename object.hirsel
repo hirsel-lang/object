@@ -161,3 +161,35 @@ pub fn disjoint(take spans: List[(u64, u64)]) -> Result[(), Error] {
     }
     Ok(())
 }
+
+// Callers have checked the containing record, including its stride.
+pkg fn half(b: Bytes, p: u64, e: Endian) -> u64 {
+    let n: u16 = if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+    int.widen(n)
+}
+
+pkg fn word(b: Bytes, p: u64, e: Endian) -> u64 {
+    let n: u32 = if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+    int.widen(n)
+}
+
+pkg fn wide(b: Bytes, p: u64, e: Endian) -> u64 {
+    if e == Little {
+        list.word_le(b, p)
+    } else {
+        list.word_be(b, p)
+    }
+}
+
+pkg fn word_le(b: Bytes, p: u64) -> u64 {
+    let n: u32 = list.word_le(b, p)
+    int.widen(n)
+}

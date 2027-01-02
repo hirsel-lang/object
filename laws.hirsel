@@ -80,3 +80,59 @@ fn cstring_nul_and_budget_boundaries() -> Result[(), ()] {
     }
     Ok(())
 }
+
+fn fuzz_input() -> std.prop.Gen[Bytes] {
+    std.prop.make(
+        fn(mut s: std.prop.Source) -> Bytes {
+            let mut b: Bytes = list.new()
+            match std.prop.below(mut s, 8) {
+                0 => list.append(mut b, [0x7fu8, 0x45u8, 0x4cu8, 0x46u8, 1u8, 1u8, 1u8]),
+                1 => list.append(mut b, [0x7fu8, 0x45u8, 0x4cu8, 0x46u8, 2u8, 1u8, 1u8]),
+                2 => list.append(mut b, [0x7fu8, 0x45u8, 0x4cu8, 0x46u8, 2u8, 2u8, 1u8]),
+                3 => list.append(mut b, [0xfeu8, 0xedu8, 0xfau8, 0xceu8]),
+                4 => list.append(mut b, [0xcfu8, 0xfau8, 0xedu8, 0xfeu8]),
+                5 => list.append(mut b, [0xcau8, 0xfeu8, 0xbau8, 0xbeu8]),
+                6 => list.append(mut b, string.as_bytes("!<arch>\n")),
+                _ => {},
+            }
+            let extra = std.prop.below(mut s, 256)
+            for _ in 0u64 .. extra {
+                list.push(mut b, int.narrow(std.prop.below(mut s, 256)))
+            }
+            b
+        },
+        fn(b: Bytes, mut out: String) {
+            string.push(mut out, "Bytes(len=\(list.len(b)))")
+        },
+    )
+}
+
+@test
+fn prop_arbitrary_headers_and_ranges_never_trap() -> Result[(), String] {
+    let mut cfg = std.prop.config()
+    cfg.cases = 1000
+    let r = std.prop.check(
+        cfg,
+        fuzz_input(),
+        fn(b: Bytes) -> Result[(), String] {
+            let kind = object.sniff(b)
+            let _ = read_elf(b)
+            let _ = read_macho(b)
+            let _ = macho.parse_fat(b, object.default_limits())
+            read_archive(b)
+            let n = list.len(b)
+            if n > 0 {
+                let mut left = n
+                let _ = object.cstring(b, 0, n, mut left)
+            }
+            if kind == Elf32 || kind == Elf64 {
+                let _ = elf.parse_header(b, object.default_limits())
+            }
+            Ok(())
+        },
+    )
+    match r {
+        Ok(()) => Ok(()),
+        Error(()) => Error("property check failed on arbitrary bytes"),
+    }
+}

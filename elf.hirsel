@@ -43,44 +43,12 @@ pub type ProgramHeader {
     align: u64,
 }
 
-// Callers have checked the containing record, including its stride.
-fn half(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    let n: u16 = if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-    int.widen(n)
-}
-
-fn word(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    let n: u32 = if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-    int.widen(n)
-}
-
-fn wide(b: Bytes, p: u64, e: object.Endian) -> u64 {
-    if e == Little {
-        list.word_le(b, p)
-    } else {
-        list.word_be(b, p)
-    }
-}
-
 fn field(b: Bytes, p: u64, e: object.Endian, big: bool) -> u64 {
     if big {
-        wide(b, p, e)
+        object.wide(b, p, e)
     } else {
-        word(b, p, e)
+        object.word(b, p, e)
     }
-}
-
-fn word_le(b: Bytes, p: u64) -> u64 {
-    let n: u32 = list.word_le(b, p)
-    int.widen(n)
 }
 
 fn width(h: Header) -> u64 {
@@ -125,10 +93,10 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
         raw_names,
     ): (u64, u64, u64, u64, u64, u64, u64) = if format == 0x0102 {
         let sizes: u64 = list.word_le(b, 52)
-        if b[6] != 1 || word_le(b, 20) != 1 || (sizes & 0xffff) != size {
+        if b[6] != 1 || object.word_le(b, 20) != 1 || (sizes & 0xffff) != size {
             return Error(CorruptHeader)
         }
-        let counts = word_le(b, 60)
+        let counts = object.word_le(b, 60)
         (
             list.word_le(b, 32),
             list.word_le(b, 40),
@@ -139,17 +107,17 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
             counts >> 16,
         )
     } else {
-        if b[6] != 1 || word(b, 20, e) != 1 || half(b, tail + 4, e) != size {
+        if b[6] != 1 || object.word(b, 20, e) != 1 || object.half(b, tail + 4, e) != size {
             return Error(CorruptHeader)
         }
         (
             field(b, 24 + w, e, is_64),
             field(b, 24 + 2 * w, e, is_64),
-            half(b, tail + 6, e),
-            half(b, tail + 8, e),
-            half(b, tail + 10, e),
-            half(b, tail + 12, e),
-            half(b, tail + 14, e),
+            object.half(b, tail + 6, e),
+            object.half(b, tail + 8, e),
+            object.half(b, tail + 10, e),
+            object.half(b, tail + 12, e),
+            object.half(b, tail + 14, e),
         )
     }
     let mut phnum = raw_phnum
@@ -160,7 +128,7 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
             return Error(CorruptHeader)
         }
         let _ = object.extent(b, shoff, 1, shentsize)?
-        if word(b, shoff + 4, e) != SHT_NULL {
+        if object.word(b, shoff + 4, e) != SHT_NULL {
             return Error(CorruptHeader)
         }
         if shnum == 0 {
@@ -170,10 +138,10 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
             }
         }
         if names == SHN_XINDEX {
-            names = word(b, shoff + 8 + 4 * w, e)
+            names = object.word(b, shoff + 8 + 4 * w, e)
         }
         if phnum == PN_XNUM {
-            phnum = word(b, shoff + 12 + 4 * w, e)
+            phnum = object.word(b, shoff + 12 + 4 * w, e)
         }
     } else if shnum != 0 || phnum == PN_XNUM {
         return Error(CorruptHeader)
@@ -196,12 +164,12 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
         is_64: is_64,
         osabi: b[7],
         abi_version: b[8],
-        file_type: half(b, 16, e),
-        machine: half(b, 18, e),
+        file_type: object.half(b, 16, e),
+        machine: object.half(b, 18, e),
         entry: field(b, 24, e, is_64),
         phoff: phoff,
         shoff: shoff,
-        flags: word(b, tail, e),
+        flags: object.word(b, tail, e),
         ehsize: size,
         phentsize: phentsize,
         phnum: phnum,
@@ -213,12 +181,12 @@ pub fn parse_header(b: Bytes, limits: object.Limits) -> Result[Header, object.Er
 
 fn section_span(b: Bytes, h: Header, p: u64) -> Result[(u64, u64, u64), object.Error] {
     let (kind, offset, size): (u64, u64, u64) = if h.is_64 && h.endian == Little {
-        (word_le(b, p + 4), list.word_le(b, p + 24), list.word_le(b, p + 32))
+        (object.word_le(b, p + 4), list.word_le(b, p + 24), list.word_le(b, p + 32))
     } else {
         let w = width(h)
         let e = h.endian
         (
-            word(b, p + 4, e),
+            object.word(b, p + 4, e),
             field(b, p + 8 + 2 * w, e, h.is_64),
             field(b, p + 8 + 3 * w, e, h.is_64),
         )
@@ -239,7 +207,7 @@ fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
         let refs: u64 = list.word_le(b, p + 40)
         return Ok(SectionHeader(
             index: i,
-            name_offset: word_le(b, p),
+            name_offset: object.word_le(b, p),
             kind: kind,
             flags: list.word_le(b, p + 8),
             addr: list.word_le(b, p + 16),
@@ -255,14 +223,14 @@ fn section(b: Bytes, h: Header, i: u64) -> Result[SectionHeader, object.Error] {
     let w = width(h)
     Ok(SectionHeader(
         index: i,
-        name_offset: word(b, p, e),
+        name_offset: object.word(b, p, e),
         kind: kind,
         flags: field(b, p + 8, e, h.is_64),
         addr: field(b, p + 8 + w, e, h.is_64),
         offset: offset,
         size: size,
-        link: word(b, p + 8 + 4 * w, e),
-        info: word(b, p + 12 + 4 * w, e),
+        link: object.word(b, p + 8 + 4 * w, e),
+        info: object.word(b, p + 12 + 4 * w, e),
         addralign: field(b, p + 16 + 4 * w, e, h.is_64),
         entsize: field(b, p + 16 + 5 * w, e, h.is_64),
     ))
@@ -375,7 +343,7 @@ pub fn parse_segments(
     if h.is_64 && h.endian == Little {
         for i in 0u64 .. h.phnum {
             let p = h.phoff + i * h.phentsize
-            let kind = word_le(b, p)
+            let kind = object.word_le(b, p)
             let offset: u64 = list.word_le(b, p + 8)
             let filesz: u64 = list.word_le(b, p + 32)
             let memsz: u64 = list.word_le(b, p + 40)
@@ -389,7 +357,7 @@ pub fn parse_segments(
                 mut out,
                 ProgramHeader(
                     kind: kind,
-                    flags: word_le(b, p + 4),
+                    flags: object.word_le(b, p + 4),
                     offset: offset,
                     vaddr: list.word_le(b, p + 16),
                     paddr: list.word_le(b, p + 24),
@@ -405,11 +373,11 @@ pub fn parse_segments(
     let e = h.endian
     for i in 0u64 .. h.phnum {
         let p = h.phoff + i * h.phentsize
-        let kind = word(b, p, e)
+        let kind = object.word(b, p, e)
         let flags = if h.is_64 {
-            word(b, p + 4, e)
+            object.word(b, p + 4, e)
         } else {
-            word(b, p + 24, e)
+            object.word(b, p + 24, e)
         }
         let offset = field(b, p + w, e, h.is_64)
         let filesz = field(b, p + 4 * w, e, h.is_64)
@@ -531,7 +499,7 @@ pub fn find_section(
     for i in 1u64 .. h.shnum {
         let p = h.shoff + h.shentsize * i
         let _ = section_span(b, h, p)?
-        let name_offset = word(b, p, e)
+        let name_offset = object.word(b, p, e)
         if name_offset == 0 {
             if name == "" {
                 return Ok(Some(section(b, h, i)?))

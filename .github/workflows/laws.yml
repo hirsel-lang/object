@@ -19,11 +19,12 @@ jobs:
       seed: bootstrap-de549aea
       seed-sha256: f5fd260944fcc4983cb5f7dc2e37b1dd50940adbcf2d210cf785aa9cec512a1c
       # Tests run in fresh directories, so the suite reads its corpus through a bound fixture.
-      tests: . --grant Fs --fixture suite=suite
-      floors: '{". --grant Fs --fixture suite=suite": 31}'
+      tests: . --grant ReadOnlyDir=suite --fixture suite=suite
+      floors: '{". --grant ReadOnlyDir=suite --fixture suite=suite": 36}'
       required: |-
         hirsel.ai/object@1/laws/assembled_object
         hirsel.ai/object@1/laws/clang_arm64_object
+        hirsel.ai/object@1/laws/cstring_nul_and_budget_boundaries
         hirsel.ai/object@1/laws/damaged_files
         hirsel.ai/object@1/laws/elf32_orders
         hirsel.ai/object@1/laws/elf64_linux
@@ -31,6 +32,9 @@ jobs:
         hirsel.ai/object@1/laws/elf_bad_ranges
         hirsel.ai/object@1/laws/elf_bad_tables
         hirsel.ai/object@1/laws/elf_limits
+        hirsel.ai/object@1/laws/elf_section_name_error_order
+        hirsel.ai/object@1/laws/elf_symbol_terminator_and_budget_edges
+        hirsel.ai/object@1/laws/elf_visitor_validates_before_delivery
         hirsel.ai/object@1/laws/go_debug_elf_files
         hirsel.ai/object@1/laws/go_debug_macho_files
         hirsel.ai/object@1/laws/llvm_readobj_files
@@ -52,4 +56,5 @@ jobs:
         hirsel.ai/object@1/laws/elf_note_alignment_and_limits
         hirsel.ai/object@1/laws/fixed_names_and_string_tables_obey_byte_limits
         hirsel.ai/object@1/laws/mach_find_validates_past_the_first_match
+        hirsel.ai/object@1/laws/prop_arbitrary_headers_and_ranges_never_trap
         hirsel.ai/object@1/laws/universal_errors_follow_sorted_pair_order

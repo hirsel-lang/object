@@ -120,7 +120,7 @@ not certify that a loader will accept an image.
 
 ```sh
 hirsel check .
-hirsel test . --test-timeout 180 --grant Fs --fixture suite=suite
+hirsel test . --test-timeout 180 --grant ReadOnlyDir=suite --fixture suite=suite
 hirsel pack . -o /tmp/object-1.0.0.hpkg
 ```
 
